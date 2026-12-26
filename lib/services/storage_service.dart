@@ -1,0 +1,206 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/perfume.dart';
+
+class StorageService {
+  static const _kPerfumes = 'sillage_perfumes_v1';
+  static const _kCategories = 'sillage_categories_v1';
+  static const _kSavedCombos = 'sillage_saved_combos_v1';
+  static const _kSotdLogs = 'sillage_sotd_logs_v1';
+  static const _kIsArabic = 'sillage_is_arabic_v1';
+  static const _kIsDarkMode = 'sillage_is_dark_mode_v1';
+  static const _kIsBoutiqueStyle = 'sillage_is_boutique_style_v1';
+  static const _kUseOfflineDb = 'sillage_use_offline_db_v1';
+  static const _kHidePrices = 'sillage_hide_prices_v1';
+  static const _kShelfView = 'sillage_shelf_view_v1';
+  static const _kDailyReminder = 'sillage_daily_reminder_v1';
+  static const _kGeminiApiKey = 'sillage_gemini_api_key_v1';
+  static const _kTavilyApiKey = 'sillage_tavily_api_key_v1';
+  static const _kGithubRepo = 'sillage_github_repo_v1';
+  static const _kDismissedUpdateTag = 'sillage_dismissed_update_tag_v1';
+  static const _kInitialized = 'sillage_initialized_v1';
+
+  Future<bool> isInitialized() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kInitialized) ?? false;
+  }
+
+  Future<void> markInitialized() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kInitialized, true);
+  }
+
+  Future<List<Perfume>> loadPerfumes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kPerfumes);
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => Perfume.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> savePerfumes(List<Perfume> perfumes) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(perfumes.map((p) => p.toJson()).toList());
+    await prefs.setString(_kPerfumes, encoded);
+  }
+
+  Future<List<PerfumeCategory>> loadCategories() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kCategories);
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => PerfumeCategory.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> saveCategories(List<PerfumeCategory> categories) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(categories.map((c) => c.toJson()).toList());
+    await prefs.setString(_kCategories, encoded);
+  }
+
+  Future<List<SavedCombo>> loadSavedCombos() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kSavedCombos);
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => SavedCombo.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> saveSavedCombos(List<SavedCombo> combos) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(combos.map((c) => c.toJson()).toList());
+    await prefs.setString(_kSavedCombos, encoded);
+  }
+
+  Future<List<ScentOfTheDayEntry>> loadSotdLogs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kSotdLogs);
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => ScentOfTheDayEntry.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> saveSotdLogs(List<ScentOfTheDayEntry> logs) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(logs.map((l) => l.toJson()).toList());
+    await prefs.setString(_kSotdLogs, encoded);
+  }
+
+  Future<bool> loadIsArabic() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kIsArabic) ?? false; // English default
+  }
+
+  Future<void> saveIsArabic(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kIsArabic, value);
+  }
+
+  Future<bool> loadIsDarkMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kIsDarkMode) ?? false; // Warm Boutique Light default
+  }
+
+  Future<void> saveIsDarkMode(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kIsDarkMode, value);
+  }
+
+  Future<bool> loadIsBoutiqueStyle() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kIsBoutiqueStyle) ?? true; // Sleek browser style default
+  }
+
+  Future<void> saveIsBoutiqueStyle(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kIsBoutiqueStyle, value);
+  }
+
+  Future<bool> loadUseOfflineDb() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kUseOfflineDb) ?? true;
+  }
+
+  Future<void> saveUseOfflineDb(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kUseOfflineDb, value);
+  }
+
+  Future<bool> loadHidePrices() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kHidePrices) ?? false;
+  }
+
+  Future<void> saveHidePrices(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kHidePrices, value);
+  }
+
+  Future<bool> loadShelfView() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kShelfView) ?? false;
+  }
+
+  Future<void> saveShelfView(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kShelfView, value);
+  }
+
+  Future<bool> loadDailyReminder() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kDailyReminder) ?? false;
+  }
+
+  Future<void> saveDailyReminder(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kDailyReminder, value);
+  }
+
+  Future<String> loadGeminiApiKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kGeminiApiKey) ?? '';
+  }
+
+  Future<void> saveGeminiApiKey(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kGeminiApiKey, key.trim());
+  }
+
+  Future<String> loadTavilyApiKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kTavilyApiKey) ?? '';
+  }
+
+  Future<void> saveTavilyApiKey(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kTavilyApiKey, key.trim());
+  }
+
+  Future<String> loadGithubRepo() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kGithubRepo) ?? '';
+  }
+
+  Future<void> saveGithubRepo(String repo) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kGithubRepo, repo.trim());
+  }
+
+  Future<String> loadDismissedUpdateTag() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kDismissedUpdateTag) ?? '';
+  }
+
+  Future<void> saveDismissedUpdateTag(String tag) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kDismissedUpdateTag, tag.trim());
+  }
+}

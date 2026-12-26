@@ -1,0 +1,5 @@
+-keep class io.flutter.** { *; }
+-keep class androidx.** { *; }
+-dontwarn com.google.android.play.core.**
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
