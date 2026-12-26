@@ -1,12 +1,16 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sillage_wardrobe/l10n/note_guide_data.dart';
 import 'package:sillage_wardrobe/l10n/scent_translator.dart';
 import 'package:sillage_wardrobe/models/perfume.dart';
+import 'package:sillage_wardrobe/services/google_drive_sync_service.dart';
 import 'package:sillage_wardrobe/services/layering_engine.dart';
 import 'package:sillage_wardrobe/services/offline_catalog_service.dart';
 import 'package:sillage_wardrobe/services/personality_engine.dart';
 import 'package:sillage_wardrobe/services/reminder_service.dart';
 import 'package:sillage_wardrobe/services/update_service.dart';
+import 'package:sillage_wardrobe/services/weather_service.dart';
 import 'package:sillage_wardrobe/state/app_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -265,5 +269,135 @@ void main() {
     expect(state.closetShelves.first.placements.any((pl) => pl.perfumeId == pCenter.id), isFalse);
     expect(movedLoc!.depthZone(true), 'قدام إيدك (الأمام)');
     expect(movedLoc.horizZone(true), 'ناحية اليمين');
+  });
+
+  test('Seasonal Closet Swap, Weather-Smart Pick, and Anti-Redundancy + Budget Guard work accurately', () async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+
+    final winterStar = await state.addPerfume(Perfume(
+      id: '',
+      name: 'Oud Satin Mood',
+      brand: 'MFK',
+      topNotes: const ['Bulgarian Rose', 'Violet'],
+      heartNotes: const ['Turkish Rose', 'Laotian Oud'],
+      baseNotes: const ['Vanilla', 'Benzoin', 'Amber'],
+      accords: const [
+        AccordItem(name: 'Rose', intensity: 1.0),
+        AccordItem(name: 'Vanilla', intensity: 0.94),
+        AccordItem(name: 'Oud', intensity: 0.86),
+      ],
+      seasons: const SeasonSuitability(spring: 0.3, summer: 0.1, fall: 0.95, winter: 1.0),
+      dayScore: 0.2,
+      nightScore: 1.0,
+      price: 15000,
+      currency: 'EGP',
+      createdAt: DateTime.now(),
+    ));
+
+    final summerFresh = await state.addPerfume(Perfume(
+      id: '',
+      name: 'Wood Sage & Sea Salt',
+      brand: 'Jo Malone',
+      topNotes: const ['Ambrette Seeds', 'Sea Salt'],
+      heartNotes: const ['Sage'],
+      baseNotes: const ['Driftwood', 'Grapefruit'],
+      accords: const [
+        AccordItem(name: 'Aromatic', intensity: 1.0),
+        AccordItem(name: 'Aquatic', intensity: 0.90),
+        AccordItem(name: 'Citrus', intensity: 0.80),
+      ],
+      seasons: const SeasonSuitability(spring: 0.9, summer: 1.0, fall: 0.4, winter: 0.2),
+      dayScore: 1.0,
+      nightScore: 0.25,
+      price: 6000,
+      currency: 'EGP',
+      createdAt: DateTime.now(),
+    ));
+
+    // #2 Seasonal Closet Swap: winterStar buried in back, summerFresh hogging front
+    final shelfId = state.closetShelves.first.id;
+    await state.placeOrMovePerfumeOnShelf(shelfId: shelfId, perfumeId: winterStar.id, x: 0.3, y: 0.20);
+    await state.placeOrMovePerfumeOnShelf(shelfId: shelfId, perfumeId: summerFresh.id, x: 0.6, y: 0.78);
+
+    final plan = state.analyzeSeasonalSwap('winter');
+    expect(plan.bringToFront.map((e) => e.perfume.id), contains(winterStar.id));
+    expect(plan.moveToBack.map((e) => e.perfume.id), contains(summerFresh.id));
+
+    final moved = await state.applyAllSeasonalSwaps('winter');
+    expect(moved, 2);
+    final afterPlan = state.analyzeSeasonalSwap('winter');
+    expect(afterPlan.totalActions, 0);
+
+    // #3 Weather-Smart Pick: hot + humid daytime favors fresh aquatic over heavy oud
+    const hotHumid = LiveWeatherInfo(
+      city: 'Cairo',
+      temperatureC: 33.0,
+      feelsLikeC: 36.0,
+      humidity: 76,
+      weatherCode: 0,
+      isDay: true,
+      weatherBucket: 'warm',
+    );
+    final hotPicks = state.pickWeatherSmartSingles(hotHumid);
+    expect(hotPicks.first.id, summerFresh.id);
+    expect(hotHumid.scentAdvice(true).contains('76%'), isTrue);
+
+    // #5 Anti-Redundancy Buy Guard + Budget Tracker
+    await state.setBudgetConfig(yearlyBudget: 25000, currency: 'EGP');
+    expect(state.spentThisYearInBudgetCurrency, 21000);
+
+    final wishDuplicate = await state.addPerfume(Perfume(
+      id: '',
+      name: 'Rose Oud Elixir',
+      brand: 'Test House',
+      topNotes: const ['Bulgarian Rose'],
+      heartNotes: const ['Turkish Rose', 'Laotian Oud'],
+      baseNotes: const ['Vanilla', 'Benzoin', 'Amber'],
+      accords: const [
+        AccordItem(name: 'Rose', intensity: 1.0),
+        AccordItem(name: 'Vanilla', intensity: 0.92),
+        AccordItem(name: 'Oud', intensity: 0.85),
+      ],
+      price: 8000,
+      currency: 'EGP',
+      isWishlist: true,
+      createdAt: DateTime.now(),
+    ));
+
+    final rep = state.analyzeRedundancy(wishDuplicate);
+    expect(rep.verdictLevel, 'high');
+    expect(rep.maxOverlapPercent, greaterThanOrEqualTo(70));
+    expect(rep.exceedsBudget, isTrue);
+    expect(rep.remainingBudgetAfterBuy, -4000);
+  });
+
+  test('GoogleDriveSyncService photo classification, fingerprinting, and multipart body work cleanly', () async {
+    expect(GoogleDriveSyncService.isLocalPersonalPhoto('https://fimgs.net/mdimg/perfume/123.jpg'), isFalse);
+    expect(GoogleDriveSyncService.isLocalPersonalPhoto('cloud_photo:perfume:1'), isFalse);
+    expect(GoogleDriveSyncService.isLocalPersonalPhoto('/data/user/0/app/photo.jpg'), isTrue);
+    expect(GoogleDriveSyncService.isLocalPersonalPhoto('data:image/jpeg;base64,/9j/4AAQ'), isTrue);
+
+    final sampleBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4, 5]);
+    final fp1 = GoogleDriveSyncService.computePhotoFingerprint(sampleBytes);
+    final fp2 = GoogleDriveSyncService.computePhotoFingerprint(Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4, 6]));
+    expect(fp1, isNot(fp2));
+
+    final decoded = await GoogleDriveSyncService.readLocalPhotoBytes(
+      'data:image/jpeg;base64,${base64Encode(sampleBytes)}',
+    );
+    expect(decoded, sampleBytes);
+
+    final mp = GoogleDriveSyncService.buildMultipartRelatedBody(
+      boundary: 'test_b',
+      metadata: {'name': 'scentora_wardrobe_v1.json', 'parents': ['appDataFolder']},
+      contentType: 'application/json',
+      contentBytes: Uint8List.fromList(utf8.encode('{"ok":true}')),
+    );
+    final mpStr = utf8.decode(mp);
+    expect(mpStr.contains('--test_b'), isTrue);
+    expect(mpStr.contains('appDataFolder'), isTrue);
+    expect(mpStr.contains('{"ok":true}'), isTrue);
   });
 }

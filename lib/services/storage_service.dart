@@ -20,6 +20,14 @@ class StorageService {
   static const _kTavilyApiKey = 'sillage_tavily_api_key_v1';
   static const _kGithubRepo = 'sillage_github_repo_v1';
   static const _kDismissedUpdateTag = 'sillage_dismissed_update_tag_v1';
+  static const _kWeatherCity = 'sillage_weather_city_v1';
+  static const _kWeatherLat = 'sillage_weather_lat_v1';
+  static const _kWeatherLon = 'sillage_weather_lon_v1';
+  static const _kYearlyBudget = 'sillage_yearly_budget_v1';
+  static const _kBudgetCurrency = 'sillage_budget_currency_v1';
+  static const _kLastCloudSync = 'sillage_last_cloud_sync_v1';
+  static const _kCloudAutoSync = 'sillage_cloud_auto_sync_v1';
+  static const _kGoogleWebClientId = 'sillage_google_web_client_id_v1';
   static const _kWebSeeded = 'sillage_web_seeded_v1';
   static const _kInitialized = 'sillage_initialized_v1';
 
@@ -232,5 +240,68 @@ class StorageService {
   Future<void> saveDismissedUpdateTag(String tag) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kDismissedUpdateTag, tag.trim());
+  }
+
+  Future<(String, double, double)> loadWeatherLocation() async {
+    final prefs = await SharedPreferences.getInstance();
+    final city = prefs.getString(_kWeatherCity) ?? 'Cairo';
+    final lat = prefs.getDouble(_kWeatherLat) ?? 30.0444;
+    final lon = prefs.getDouble(_kWeatherLon) ?? 31.2357;
+    return (city, lat, lon);
+  }
+
+  Future<void> saveWeatherLocation(String city, double lat, double lon) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kWeatherCity, city.trim());
+    await prefs.setDouble(_kWeatherLat, lat);
+    await prefs.setDouble(_kWeatherLon, lon);
+  }
+
+  Future<(double, String)> loadBudgetConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    final yearly = prefs.getDouble(_kYearlyBudget) ?? 0.0;
+    final currency = prefs.getString(_kBudgetCurrency) ?? 'EGP';
+    return (yearly, currency);
+  }
+
+  Future<void> saveBudgetConfig(double yearlyBudget, String currency) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_kYearlyBudget, yearlyBudget);
+    await prefs.setString(_kBudgetCurrency, currency);
+  }
+
+  Future<DateTime?> loadLastCloudSync() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kLastCloudSync);
+    return raw == null ? null : DateTime.tryParse(raw);
+  }
+
+  Future<void> saveLastCloudSync(DateTime? dt) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (dt == null) {
+      await prefs.remove(_kLastCloudSync);
+    } else {
+      await prefs.setString(_kLastCloudSync, dt.toIso8601String());
+    }
+  }
+
+  Future<bool> loadCloudAutoSync() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kCloudAutoSync) ?? true;
+  }
+
+  Future<void> saveCloudAutoSync(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kCloudAutoSync, enabled);
+  }
+
+  Future<String> loadGoogleWebClientId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kGoogleWebClientId) ?? '';
+  }
+
+  Future<void> saveGoogleWebClientId(String id) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kGoogleWebClientId, id.trim());
   }
 }

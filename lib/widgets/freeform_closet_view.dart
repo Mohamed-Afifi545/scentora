@@ -7,6 +7,7 @@ import '../models/closet_shelf.dart';
 import '../models/perfume.dart';
 import '../screens/closet_map_screen.dart';
 import '../screens/perfume_detail_screen.dart';
+import '../screens/seasonal_swap_screen.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import 'platform_image_stub.dart'
@@ -761,7 +762,14 @@ class _FreeformClosetViewState extends State<FreeformClosetView>
                   PopupMenuButton<String>(
                     icon: const Icon(Icons.more_vert_rounded, size: 20),
                     onSelected: (action) async {
-                      if (action == 'rename') {
+                      if (action == 'swap') {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const SeasonalSwapScreen(),
+                          ),
+                        );
+                      } else if (action == 'rename') {
                         await _showAddOrRenameShelfDialog(
                           context,
                           state,
@@ -792,6 +800,13 @@ class _FreeformClosetViewState extends State<FreeformClosetView>
                       }
                     },
                     itemBuilder: (ctx) => [
+                      PopupMenuItem(
+                        value: 'swap',
+                        child: Text(s.t(
+                          '🔄 Seasonal Closet Swap',
+                          '🔄 مساعد التبديل الموسمي',
+                        )),
+                      ),
                       PopupMenuItem(
                         value: 'rename',
                         child: Text(

@@ -9,6 +9,7 @@ import '../widgets/share_personality_card.dart';
 import '../widgets/share_shelf_card.dart';
 import 'notes_and_gaps_screen.dart';
 import 'perfume_detail_screen.dart';
+import 'seasonal_swap_screen.dart';
 
 class InsightsScreen extends StatefulWidget {
   const InsightsScreen({super.key});
@@ -20,6 +21,78 @@ class InsightsScreen extends StatefulWidget {
 class _InsightsScreenState extends State<InsightsScreen> {
   DateTime _focusedMonth = DateTime(DateTime.now().year, DateTime.now().month);
   DateTime _selectedDay = DateTime.now();
+
+  Future<void> _showBudgetDialog(BuildContext context, AppState state) async {
+    final s = state.strings;
+    final ctrl = TextEditingController(
+      text: state.yearlyBudget > 0 ? state.yearlyBudget.toStringAsFixed(0) : '',
+    );
+    String currency = state.budgetCurrency;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => AlertDialog(
+          title: Text(s.t('Perfume Budget', 'ميزانية العطور السنوية')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.t(
+                  'Set your yearly perfume budget to track spending and get gentle alerts before buying wishlist items.',
+                  'حدّد ميزانية العطور السنوية عشان تتابع مصاريفك وتاخد تنبيه هادي قبل شراء عطر جديد.',
+                ),
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: ctrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: s.t('Yearly Limit', 'الحد السنوي'),
+                        hintText: '20000',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  DropdownButton<String>(
+                    value: currency,
+                    items: const ['EGP', 'SAR', 'AED', 'USD', 'EUR']
+                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setModal(() => currency = v);
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final val = double.tryParse(ctrl.text.trim()) ?? 0.0;
+                await state.setBudgetConfig(
+                  yearlyBudget: val,
+                  currency: currency,
+                );
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: Text(s.save),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _showLogSotdSheet(
     BuildContext context,
@@ -450,7 +523,182 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   ),
                 ],
 
-                // Quick Shortcut to Wardrobe Gaps + Share Shelf
+                // #5 Perfume Budget Tracker & Wishlist Redundancy Watch
+                const SizedBox(height: 10),
+                Builder(builder: (ctx) {
+                  final budget = state.yearlyBudget;
+                  final spentYear = state.spentThisYearInBudgetCurrency;
+                  final spentMonth = state.spentThisMonthInBudgetCurrency;
+                  final wishlistCost = state.wishlistTotalInBudgetCurrency;
+                  final ratio = budget > 0 ? (spentYear / budget) : 0.0;
+                  final barColor = ratio >= 1.0
+                      ? Colors.red.shade600
+                      : ratio >= 0.78
+                          ? Colors.orange.shade700
+                          : theme.colorScheme.primary;
+                  final mask = state.hidePrices;
+                  String fmt(double v) =>
+                      mask ? '••••' : '${v.toStringAsFixed(0)} ${state.budgetCurrency}';
+
+                  final riskyWishlist = state.wishlistPerfumes
+                      .map((w) => (w, state.analyzeRedundancy(w)))
+                      .where((e) => e.$2.maxOverlapPercent >= 65)
+                      .toList();
+
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                strings.t(
+                                  '🛡️ Budget & Buy Guard',
+                                  '🛡️ الميزانية ومانع التكرار',
+                                ),
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: () =>
+                                    _showBudgetDialog(context, state),
+                                icon: const Icon(Icons.edit_outlined, size: 15),
+                                label: Text(
+                                  budget > 0
+                                      ? strings.t('Edit', 'تعديل')
+                                      : strings.t('Set Budget', 'ضبط الميزانية'),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (budget <= 0)
+                            Text(
+                              strings.t(
+                                'Set a yearly perfume budget to track spending & check wishlist affordability.',
+                                'حدّد ميزانية سنوية للعطور عشان تتابع مصاريفك وتعرف لو عطر الـ Wishlist مناسب لميزانيتك.',
+                              ),
+                              style: theme.textTheme.bodySmall,
+                            )
+                          else ...[
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  '${strings.t("Spent this year", "المصروف السنة دي")}: ${fmt(spentYear)}',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  '${(ratio * 100).round()}%',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: barColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: ratio.clamp(0.0, 1.0),
+                                minHeight: 8,
+                                color: barColor,
+                                backgroundColor: barColor.withValues(alpha: 0.16),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    '${strings.t("Budget", "الميزانية")}: ${fmt(budget)}',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    '${strings.t("This Month", "الشهر ده")}: ${fmt(spentMonth)}',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                                if (wishlistCost > 0)
+                                  Chip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(
+                                      '🛍️ Wishlist: ${fmt(wishlistCost)}',
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                          if (riskyWishlist.isNotEmpty) ...[
+                            const Divider(height: 18),
+                            Text(
+                              strings.t(
+                                '⚠️ High-Overlap Wishlist Alerts',
+                                '⚠️ تنبيهات تكرار في قائمة الأمنيات',
+                              ),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: Colors.orange.shade800,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            ...riskyWishlist.map((item) {
+                              final w = item.$1;
+                              final rep = item.$2;
+                              final topMatch = rep.matches.isNotEmpty
+                                  ? rep.matches.first.perfume.name
+                                  : '';
+                              return ListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  w.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  strings.t(
+                                    '${rep.maxOverlapPercent}% similar to $topMatch',
+                                    'تشابه ${rep.maxOverlapPercent}% مع $topMatch',
+                                  ),
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                ),
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        PerfumeDetailScreen(perfumeId: w.id),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+
+                // Quick Shortcut to Wardrobe Gaps + Seasonal Swap + Share Shelf
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -464,19 +712,37 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         ),
                         icon: const Icon(Icons.auto_fix_high_outlined, size: 17),
                         label: Text(
-                          strings.t('Wardrobe Gaps', 'إيه ناقص خزانتك؟'),
+                          strings.t('Gaps', 'الفجوات'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const SeasonalSwapScreen(),
+                          ),
+                        ),
+                        icon: const Icon(Icons.swap_vert_circle_outlined,
+                            size: 17),
+                        label: Text(
+                          strings.t('Swap', 'تبديل موسمي'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: () => showShareShelfCard(context),
                         icon: const Icon(Icons.collections_outlined, size: 17),
                         label: Text(
-                          strings.t('Share Shelf', 'صورة الرف'),
+                          strings.t('Shelf', 'صورة الرف'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

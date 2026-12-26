@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -8,14 +9,70 @@ import '../l10n/app_strings.dart';
 import '../l10n/scent_translator.dart';
 import '../models/closet_shelf.dart';
 import '../models/perfume.dart';
+import '../services/google_drive_sync_service.dart';
 import '../services/layering_engine.dart';
 import '../services/reminder_service.dart';
 import '../services/storage_service.dart';
 import '../services/update_service.dart';
+import '../services/weather_service.dart';
+
+class RedundancyReport {
+  final int maxOverlapPercent;
+  final String verdictLevel; // 'high' | 'moderate' | 'unique'
+  final List<SimilarityMatch> matches;
+  final bool budgetConfigured;
+  final double? remainingBudgetAfterBuy;
+
+  const RedundancyReport({
+    required this.maxOverlapPercent,
+    required this.verdictLevel,
+    required this.matches,
+    required this.budgetConfigured,
+    this.remainingBudgetAfterBuy,
+  });
+
+  bool get exceedsBudget =>
+      budgetConfigured &&
+      remainingBudgetAfterBuy != null &&
+      remainingBudgetAfterBuy! < 0;
+}
+
+class ClosetSwapSuggestion {
+  final Perfume perfume;
+  final ClosetShelf shelf;
+  final ClosetPlacement placement;
+  final double seasonScore;
+
+  const ClosetSwapSuggestion({
+    required this.perfume,
+    required this.shelf,
+    required this.placement,
+    required this.seasonScore,
+  });
+}
+
+class SeasonalSwapPlan {
+  final String seasonKey; // 'winter' | 'spring' | 'summer' | 'fall'
+  final List<ClosetSwapSuggestion> bringToFront;
+  final List<ClosetSwapSuggestion> moveToBack;
+  final int alreadyWellPlacedCount;
+
+  const SeasonalSwapPlan({
+    required this.seasonKey,
+    required this.bringToFront,
+    required this.moveToBack,
+    required this.alreadyWellPlacedCount,
+  });
+
+  int get totalActions => bringToFront.length + moveToBack.length;
+}
 
 class AppState extends ChangeNotifier {
   final StorageService _storage = StorageService();
+  final GoogleDriveSyncService _cloudSync = GoogleDriveSyncService();
   final Uuid _uuid = const Uuid();
+  Timer? _autoSyncTimer;
+  bool _isRestoringFromCloud = false;
 
   List<Perfume> _perfumes = [];
   List<PerfumeCategory> _categories = [];
@@ -33,6 +90,17 @@ class AppState extends ChangeNotifier {
   String _tavilyApiKey = '';
   String _githubRepo = UpdateService.defaultRepo;
   String _dismissedUpdateTag = '';
+  String _weatherCity = 'Cairo';
+  double _weatherLat = 30.0444;
+  double _weatherLon = 31.2357;
+  double _yearlyBudget = 0.0;
+  String _budgetCurrency = 'EGP';
+  CloudUserProfile? _cloudUser;
+  bool _isCloudSyncing = false;
+  DateTime? _lastCloudSyncAt;
+  bool _cloudAutoSyncEnabled = true;
+  String _googleWebClientId = '';
+  String? _cloudSyncError;
   AppUpdateInfo? _availableUpdate;
   bool _updateCheckedThisSession = false;
   bool _isLoading = true;
@@ -71,6 +139,19 @@ class AppState extends ChangeNotifier {
   String get geminiApiKey => _geminiApiKey;
   String get tavilyApiKey => _tavilyApiKey;
   String get githubRepo => _githubRepo;
+  String get weatherCity => _weatherCity;
+  double get weatherLat => _weatherLat;
+  double get weatherLon => _weatherLon;
+  double get yearlyBudget => _yearlyBudget;
+  double get monthlyBudget => _yearlyBudget > 0 ? _yearlyBudget / 12.0 : 0.0;
+  String get budgetCurrency => _budgetCurrency;
+  CloudUserProfile? get cloudUser => _cloudUser;
+  bool get isSignedInToGoogle => _cloudUser != null;
+  bool get isCloudSyncing => _isCloudSyncing;
+  DateTime? get lastCloudSyncAt => _lastCloudSyncAt;
+  bool get cloudAutoSyncEnabled => _cloudAutoSyncEnabled;
+  String get googleWebClientId => _googleWebClientId;
+  String? get cloudSyncError => _cloudSyncError;
   AppUpdateInfo? get availableUpdate => _availableUpdate;
   bool get shouldShowUpdateBanner =>
       _availableUpdate != null &&
@@ -108,6 +189,16 @@ class AppState extends ChangeNotifier {
         ? UpdateService.defaultRepo
         : UpdateService.sanitizeRepo(savedRepo);
     _dismissedUpdateTag = await _storage.loadDismissedUpdateTag();
+    final loc = await _storage.loadWeatherLocation();
+    _weatherCity = loc.$1;
+    _weatherLat = loc.$2;
+    _weatherLon = loc.$3;
+    final bCfg = await _storage.loadBudgetConfig();
+    _yearlyBudget = bCfg.$1;
+    _budgetCurrency = bCfg.$2;
+    _lastCloudSyncAt = await _storage.loadLastCloudSync();
+    _cloudAutoSyncEnabled = await _storage.loadCloudAutoSync();
+    _googleWebClientId = await _storage.loadGoogleWebClientId();
 
     if (!initialized) {
       _categories = SeedData.defaultCategories();
@@ -117,6 +208,11 @@ class AppState extends ChangeNotifier {
         _savedCombos = SeedData.sampleCombos();
         _sotdLogs = SeedData.sampleSotdLogs();
         _closetShelves = SeedData.sampleClosetShelves();
+        if (_yearlyBudget <= 0) {
+          _yearlyBudget = 100000.0;
+          _budgetCurrency = 'EGP';
+          await _storage.saveBudgetConfig(_yearlyBudget, _budgetCurrency);
+        }
         await _storage.saveSavedCombos(_savedCombos);
         await _storage.saveSotdLogs(_sotdLogs);
         await _storage.saveClosetShelves(_closetShelves);
@@ -149,6 +245,11 @@ class AppState extends ChangeNotifier {
         if (_savedCombos.isEmpty) _savedCombos = SeedData.sampleCombos();
         if (_sotdLogs.isEmpty) _sotdLogs = SeedData.sampleSotdLogs();
         _closetShelves = SeedData.sampleClosetShelves();
+        if (_yearlyBudget <= 0) {
+          _yearlyBudget = 100000.0;
+          _budgetCurrency = 'EGP';
+          await _storage.saveBudgetConfig(_yearlyBudget, _budgetCurrency);
+        }
         await _storage.savePerfumes(_perfumes);
         await _storage.saveSavedCombos(_savedCombos);
         await _storage.saveSotdLogs(_sotdLogs);
@@ -167,6 +268,218 @@ class AppState extends ChangeNotifier {
 
     _isLoading = false;
     notifyListeners();
+
+    // Non-blocking silent Google restore if user signed in previously
+    unawaited(_trySilentGoogleRestore());
+  }
+
+  Future<void> _trySilentGoogleRestore() async {
+    try {
+      final profile = await _cloudSync.trySilentSignIn(
+        webClientId: _googleWebClientId,
+      );
+      if (profile != null) {
+        _cloudUser = profile;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _autoSyncTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleAutoCloudSync() {
+    if (!isSignedInToGoogle || !_cloudAutoSyncEnabled || _isRestoringFromCloud) {
+      return;
+    }
+    _autoSyncTimer?.cancel();
+    _autoSyncTimer = Timer(const Duration(seconds: 3), () {
+      unawaited(syncNowToCloud(silent: true));
+    });
+  }
+
+  Future<void> setCloudAutoSyncEnabled(bool enabled) async {
+    if (_cloudAutoSyncEnabled == enabled) return;
+    _cloudAutoSyncEnabled = enabled;
+    notifyListeners();
+    await _storage.saveCloudAutoSync(enabled);
+  }
+
+  Future<void> setGoogleWebClientId(String id) async {
+    _googleWebClientId = id.trim();
+    notifyListeners();
+    await _storage.saveGoogleWebClientId(_googleWebClientId);
+  }
+
+  /// Signs in with Google and immediately checks whether a cloud backup already
+  /// exists in Google Drive `appDataFolder` so the UI can prompt Restore / Merge.
+  Future<(CloudUserProfile?, CloudBackupSummary?)> signInWithGoogle() async {
+    _cloudSyncError = null;
+    notifyListeners();
+    final profile = await _cloudSync.signIn(webClientId: _googleWebClientId);
+    if (profile == null) return (null, null);
+    _cloudUser = profile;
+    notifyListeners();
+    try {
+      final summary = await _cloudSync.fetchBackupSummary(
+        webClientId: _googleWebClientId,
+      );
+      return (profile, summary);
+    } catch (e) {
+      _cloudSyncError = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      return (profile, null);
+    }
+  }
+
+  Future<void> signOutFromGoogle() async {
+    _autoSyncTimer?.cancel();
+    await _cloudSync.signOut();
+    _cloudUser = null;
+    _cloudSyncError = null;
+    notifyListeners();
+  }
+
+  Future<CloudBackupSummary?> checkCloudBackup() async {
+    if (!isSignedInToGoogle) return null;
+    return _cloudSync.fetchBackupSummary(webClientId: _googleWebClientId);
+  }
+
+  Map<String, dynamic> exportWardrobePayload() => {
+        'app': 'Scentora Perfume Wardrobe',
+        'exportedAt': DateTime.now().toIso8601String(),
+        'perfumes': _perfumes.map((p) => p.toJson()).toList(),
+        'categories': _categories.map((c) => c.toJson()).toList(),
+        'savedCombos': _savedCombos.map((c) => c.toJson()).toList(),
+        'sotdLogs': _sotdLogs.map((l) => l.toJson()).toList(),
+        'closetShelves': _closetShelves.map((s) => s.toJson()).toList(),
+        'yearlyBudget': _yearlyBudget,
+        'budgetCurrency': _budgetCurrency,
+        'weatherCity': _weatherCity,
+        'weatherLat': _weatherLat,
+        'weatherLon': _weatherLon,
+      };
+
+  /// Uploads wardrobe JSON + all personal bottle & closet shelf photos to Google Drive.
+  Future<CloudSyncStats?> syncNowToCloud({bool silent = false}) async {
+    if (!isSignedInToGoogle || _isCloudSyncing) return null;
+    _isCloudSyncing = true;
+    _cloudSyncError = null;
+    notifyListeners();
+    try {
+      final stats = await _cloudSync.uploadWardrobeAndPhotos(
+        exportWardrobePayload(),
+        webClientId: _googleWebClientId,
+      );
+      _lastCloudSyncAt = stats.syncedAt;
+      await _storage.saveLastCloudSync(_lastCloudSyncAt);
+      return stats;
+    } catch (e) {
+      _cloudSyncError = e.toString().replaceFirst('Exception: ', '');
+      if (!silent) rethrow;
+      return null;
+    } finally {
+      _isCloudSyncing = false;
+      notifyListeners();
+    }
+  }
+
+  /// Restores (or merges) a cloud backup from Google Drive including all personal photos!
+  Future<int> restoreFromCloudBackup(
+    CloudBackupSummary summary, {
+    required bool replaceLocal,
+    void Function(int done, int total)? onPhotoProgress,
+  }) async {
+    _isCloudSyncing = true;
+    _isRestoringFromCloud = true;
+    _cloudSyncError = null;
+    notifyListeners();
+    try {
+      final hydrated = await _cloudSync.hydrateBackupWithPhotos(
+        summary,
+        webClientId: _googleWebClientId,
+        onPhotoProgress: onPhotoProgress,
+      );
+
+      if (replaceLocal) {
+        final rawCats = (hydrated['categories'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(PerfumeCategory.fromJson)
+            .toList();
+        _categories =
+            rawCats.isNotEmpty ? rawCats : SeedData.defaultCategories();
+
+        _perfumes = (hydrated['perfumes'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map((m) => Perfume.fromJson(m).copyWith(isSample: false))
+            .toList();
+
+        _savedCombos = (hydrated['savedCombos'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(SavedCombo.fromJson)
+            .toList();
+
+        _sotdLogs = (hydrated['sotdLogs'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(ScentOfTheDayEntry.fromJson)
+            .toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+
+        final rawShelves =
+            (hydrated['closetShelves'] as List<dynamic>? ?? const [])
+                .whereType<Map<String, dynamic>>()
+                .map(ClosetShelf.fromJson)
+                .toList();
+        _closetShelves = rawShelves.isNotEmpty
+            ? rawShelves
+            : SeedData.defaultEmptyClosetShelves();
+
+        if (hydrated['yearlyBudget'] is num) {
+          _yearlyBudget = (hydrated['yearlyBudget'] as num).toDouble();
+        }
+        if (hydrated['budgetCurrency'] is String &&
+            (hydrated['budgetCurrency'] as String).isNotEmpty) {
+          _budgetCurrency = hydrated['budgetCurrency'] as String;
+        }
+        if (hydrated['weatherCity'] is String &&
+            hydrated['weatherLat'] is num &&
+            hydrated['weatherLon'] is num) {
+          _weatherCity = hydrated['weatherCity'] as String;
+          _weatherLat = (hydrated['weatherLat'] as num).toDouble();
+          _weatherLon = (hydrated['weatherLon'] as num).toDouble();
+          await _storage.saveWeatherLocation(
+            _weatherCity,
+            _weatherLat,
+            _weatherLon,
+          );
+        }
+
+        await _storage.saveCategories(_categories);
+        await _storage.savePerfumes(_perfumes);
+        await _storage.saveSavedCombos(_savedCombos);
+        await _storage.saveSotdLogs(_sotdLogs);
+        await _storage.saveClosetShelves(_closetShelves);
+        await _storage.saveBudgetConfig(_yearlyBudget, _budgetCurrency);
+        _lastCloudSyncAt = DateTime.now();
+        await _storage.saveLastCloudSync(_lastCloudSyncAt);
+        return _perfumes.length;
+      } else {
+        final added = await importWardrobeJson(jsonEncode(hydrated));
+        _lastCloudSyncAt = DateTime.now();
+        await _storage.saveLastCloudSync(_lastCloudSyncAt);
+        return added;
+      }
+    } catch (e) {
+      _cloudSyncError = e.toString().replaceFirst('Exception: ', '');
+      rethrow;
+    } finally {
+      _isRestoringFromCloud = false;
+      _isCloudSyncing = false;
+      notifyListeners();
+    }
   }
 
   // --- Theme & Language ---
@@ -252,6 +565,29 @@ class AppState extends ChangeNotifier {
     _updateCheckedThisSession = false;
     notifyListeners();
     await _storage.saveGithubRepo(_githubRepo);
+  }
+
+  Future<void> setWeatherLocation({
+    required String city,
+    required double lat,
+    required double lon,
+  }) async {
+    _weatherCity = city.trim().isEmpty ? 'Cairo' : city.trim();
+    _weatherLat = lat;
+    _weatherLon = lon;
+    notifyListeners();
+    await _storage.saveWeatherLocation(_weatherCity, _weatherLat, _weatherLon);
+  }
+
+  Future<void> setBudgetConfig({
+    required double yearlyBudget,
+    required String currency,
+  }) async {
+    _yearlyBudget = yearlyBudget < 0 ? 0.0 : yearlyBudget;
+    _budgetCurrency = currency.trim().isEmpty ? 'EGP' : currency.trim();
+    notifyListeners();
+    await _storage.saveBudgetConfig(_yearlyBudget, _budgetCurrency);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> dismissUpdateBanner() async {
@@ -461,6 +797,7 @@ class AppState extends ChangeNotifier {
     _perfumes.insert(0, created);
     notifyListeners();
     await _storage.savePerfumes(_perfumes);
+    _scheduleAutoCloudSync();
     return created;
   }
 
@@ -470,6 +807,7 @@ class AppState extends ChangeNotifier {
     _perfumes[idx] = updated;
     notifyListeners();
     await _storage.savePerfumes(_perfumes);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> deletePerfume(String id) async {
@@ -486,6 +824,7 @@ class AppState extends ChangeNotifier {
     await _storage.savePerfumes(_perfumes);
     await _storage.saveSavedCombos(_savedCombos);
     await _storage.saveClosetShelves(_closetShelves);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> toggleFavorite(String id) async {
@@ -494,6 +833,7 @@ class AppState extends ChangeNotifier {
     _perfumes[idx] = _perfumes[idx].copyWith(isFavorite: !_perfumes[idx].isFavorite);
     notifyListeners();
     await _storage.savePerfumes(_perfumes);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> updatePerfumePhoto(String id, String? imagePath) async {
@@ -504,6 +844,7 @@ class AppState extends ChangeNotifier {
         : _perfumes[idx].copyWith(imagePath: imagePath);
     notifyListeners();
     await _storage.savePerfumes(_perfumes);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> updateFillLevel(String id, double level) async {
@@ -546,6 +887,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     await _storage.savePerfumes(_perfumes);
     await _storage.saveClosetShelves(_closetShelves);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> restoreFromArchive(String id) async {
@@ -558,6 +900,7 @@ class AppState extends ChangeNotifier {
     );
     notifyListeners();
     await _storage.savePerfumes(_perfumes);
+    _scheduleAutoCloudSync();
   }
 
   // --- Monthly Tray, Compliments & Maceration ---
@@ -628,6 +971,7 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     await _storage.saveSotdLogs(_sotdLogs);
+    _scheduleAutoCloudSync();
   }
 
   List<ScentOfTheDayEntry> sotdLogsForDay(DateTime day) {
@@ -930,6 +1274,7 @@ class AppState extends ChangeNotifier {
     _sotdLogs.removeWhere((e) => e.id == id);
     notifyListeners();
     await _storage.saveSotdLogs(_sotdLogs);
+    _scheduleAutoCloudSync();
   }
 
   int wearCountFor(String perfumeId) {
@@ -966,6 +1311,7 @@ class AppState extends ChangeNotifier {
     _closetShelves.add(shelf);
     notifyListeners();
     await _storage.saveClosetShelves(_closetShelves);
+    _scheduleAutoCloudSync();
     return shelf;
   }
 
@@ -975,6 +1321,7 @@ class AppState extends ChangeNotifier {
     _closetShelves[idx] = _closetShelves[idx].copyWith(name: newName.trim());
     notifyListeners();
     await _storage.saveClosetShelves(_closetShelves);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> setClosetShelfPhoto(String shelfId, String? photoPath) async {
@@ -985,6 +1332,7 @@ class AppState extends ChangeNotifier {
         : _closetShelves[idx].copyWith(photoPath: photoPath);
     notifyListeners();
     await _storage.saveClosetShelves(_closetShelves);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> setClosetShelfIconScale(String shelfId, double scale) async {
@@ -995,6 +1343,7 @@ class AppState extends ChangeNotifier {
     );
     notifyListeners();
     await _storage.saveClosetShelves(_closetShelves);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> deleteClosetShelf(String shelfId) async {
@@ -1002,6 +1351,7 @@ class AppState extends ChangeNotifier {
     _closetShelves.removeWhere((s) => s.id == shelfId);
     notifyListeners();
     await _storage.saveClosetShelves(_closetShelves);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> placeOrMovePerfumeOnShelf({
@@ -1035,6 +1385,7 @@ class AppState extends ChangeNotifier {
     _closetShelves = cleaned;
     notifyListeners();
     await _storage.saveClosetShelves(_closetShelves);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> removePerfumeFromCloset(String perfumeId) async {
@@ -1168,6 +1519,242 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  // --- #2 Seasonal Closet Swap Planner ---
+  static String currentCalendarSeasonKey([DateTime? now]) {
+    final m = (now ?? DateTime.now()).month;
+    if (m == 12 || m <= 2) return 'winter';
+    if (m >= 3 && m <= 5) return 'spring';
+    if (m >= 6 && m <= 8) return 'summer';
+    return 'fall';
+  }
+
+  static double _seasonScoreFor(Perfume p, String seasonKey) {
+    switch (seasonKey) {
+      case 'winter':
+        return p.seasons.winter;
+      case 'spring':
+        return p.seasons.spring;
+      case 'summer':
+        return p.seasons.summer;
+      case 'fall':
+      default:
+        return p.seasons.fall;
+    }
+  }
+
+  SeasonalSwapPlan analyzeSeasonalSwap(String seasonKey) {
+    final bringToFront = <ClosetSwapSuggestion>[];
+    final moveToBack = <ClosetSwapSuggestion>[];
+    int wellPlaced = 0;
+
+    for (final shelf in _closetShelves) {
+      for (final pl in shelf.placements) {
+        final p = getPerfumeById(pl.perfumeId);
+        if (p == null || p.isWishlist || p.isArchived) continue;
+        final score = _seasonScoreFor(p, seasonKey);
+        if (score >= 0.65 && pl.y < 0.50) {
+          bringToFront.add(ClosetSwapSuggestion(
+            perfume: p,
+            shelf: shelf,
+            placement: pl,
+            seasonScore: score,
+          ));
+        } else if (score <= 0.35 && pl.y >= 0.52) {
+          moveToBack.add(ClosetSwapSuggestion(
+            perfume: p,
+            shelf: shelf,
+            placement: pl,
+            seasonScore: score,
+          ));
+        } else {
+          wellPlaced++;
+        }
+      }
+    }
+
+    bringToFront.sort((a, b) => b.seasonScore.compareTo(a.seasonScore));
+    moveToBack.sort((a, b) => a.seasonScore.compareTo(b.seasonScore));
+
+    return SeasonalSwapPlan(
+      seasonKey: seasonKey,
+      bringToFront: bringToFront,
+      moveToBack: moveToBack,
+      alreadyWellPlacedCount: wellPlaced,
+    );
+  }
+
+  /// Shifts a bottle forward (y -> ~0.76) or backward (y -> ~0.22) on its shelf.
+  Future<void> applyClosetSwapMove({
+    required String perfumeId,
+    required bool moveToFront,
+  }) async {
+    final loc = locatePerfumeInCloset(perfumeId);
+    if (loc == null) return;
+    final targetY = moveToFront ? 0.76 : 0.22;
+    await placeOrMovePerfumeOnShelf(
+      shelfId: loc.shelf.id,
+      perfumeId: perfumeId,
+      x: loc.placement.x,
+      y: targetY,
+    );
+  }
+
+  /// Automatically brings all seasonal stars to the front edge and tucks off-season
+  /// bottles into the back depth of their respective shelves in 1 tap.
+  Future<int> applyAllSeasonalSwaps(String seasonKey) async {
+    final plan = analyzeSeasonalSwap(seasonKey);
+    int moved = 0;
+    for (int i = 0; i < plan.bringToFront.length; i++) {
+      final item = plan.bringToFront[i];
+      final y = (0.72 + (i % 3) * 0.05).clamp(0.68, 0.85);
+      await placeOrMovePerfumeOnShelf(
+        shelfId: item.shelf.id,
+        perfumeId: item.perfume.id,
+        x: item.placement.x,
+        y: y,
+      );
+      moved++;
+    }
+    for (int i = 0; i < plan.moveToBack.length; i++) {
+      final item = plan.moveToBack[i];
+      final y = (0.18 + (i % 3) * 0.05).clamp(0.14, 0.34);
+      await placeOrMovePerfumeOnShelf(
+        shelfId: item.shelf.id,
+        perfumeId: item.perfume.id,
+        x: item.placement.x,
+        y: y,
+      );
+      moved++;
+    }
+    return moved;
+  }
+
+  // --- #5 Anti-Redundancy Guard & Perfume Budget Tracker ---
+  double get spentThisYearInBudgetCurrency {
+    final year = DateTime.now().year;
+    double sum = 0;
+    for (final p in ownedPerfumes) {
+      if (p.price != null &&
+          p.price! > 0 &&
+          p.currency == _budgetCurrency &&
+          p.createdAt.year == year) {
+        sum += p.price!;
+      }
+    }
+    return sum;
+  }
+
+  double get spentThisMonthInBudgetCurrency {
+    final now = DateTime.now();
+    double sum = 0;
+    for (final p in ownedPerfumes) {
+      if (p.price != null &&
+          p.price! > 0 &&
+          p.currency == _budgetCurrency &&
+          p.createdAt.year == now.year &&
+          p.createdAt.month == now.month) {
+        sum += p.price!;
+      }
+    }
+    return sum;
+  }
+
+  double get wishlistTotalInBudgetCurrency {
+    double sum = 0;
+    for (final p in wishlistPerfumes) {
+      if (p.price != null && p.price! > 0 && p.currency == _budgetCurrency) {
+        sum += p.price!;
+      }
+    }
+    return sum;
+  }
+
+  RedundancyReport analyzeRedundancy(Perfume candidate) {
+    final pool =
+        ownedPerfumes.where((p) => p.id != candidate.id).toList();
+    final matches = LayeringEngine.findSimilarOwned(
+      candidate,
+      pool,
+      limit: 5,
+    );
+    final maxPct =
+        matches.isNotEmpty ? matches.first.similarityPercent : 0;
+    final verdict = maxPct >= 70
+        ? 'high'
+        : maxPct >= 45
+            ? 'moderate'
+            : 'unique';
+
+    final hasBudget = _yearlyBudget > 0;
+    double? remainingAfter;
+    if (hasBudget) {
+      final candidateCost =
+          (candidate.price != null && candidate.currency == _budgetCurrency)
+              ? candidate.price!
+              : 0.0;
+      remainingAfter =
+          _yearlyBudget - spentThisYearInBudgetCurrency - candidateCost;
+    }
+
+    return RedundancyReport(
+      maxOverlapPercent: maxPct,
+      verdictLevel: verdict,
+      matches: matches,
+      budgetConfigured: hasBudget,
+      remainingBudgetAfterBuy: remainingAfter,
+    );
+  }
+
+  // --- #3 Weather-Smart Auto-Pick (Temperature + Humidity + Day/Night!) ---
+  List<Perfume> pickWeatherSmartSingles(
+    LiveWeatherInfo weather, {
+    String? categoryId,
+  }) {
+    final pool = ownedPerfumes;
+    if (pool.isEmpty) return [];
+
+    final scored = pool.map((p) {
+      double s = 0;
+      if (categoryId != null && p.categoryIds.contains(categoryId)) s += 45;
+
+      // Temperature fit
+      if (weather.temperatureC >= 26) {
+        s += p.seasons.summer * 36 + p.seasons.spring * 14;
+      } else if (weather.temperatureC <= 17) {
+        s += p.seasons.winter * 36 + p.seasons.fall * 16;
+      } else {
+        s += p.seasons.spring * 24 + p.seasons.fall * 24;
+      }
+
+      // Day vs Night fit
+      s += (weather.isDay ? p.dayScore : p.nightScore) * 18;
+
+      // High heat + high humidity penalty for heavy gourmand/oud/boozy, boost for citrus/fresh/aquatic
+      if (weather.temperatureC >= 27 && weather.isHighHumidity) {
+        final topAcc = p.accords.take(3).map((a) => a.name.toLowerCase()).toList();
+        final isFresh = topAcc.any((a) =>
+            a.contains('citrus') ||
+            a.contains('aquatic') ||
+            a.contains('fresh') ||
+            a.contains('aromatic'));
+        final isHeavy = topAcc.any((a) =>
+            a.contains('oud') ||
+            a.contains('gourmand') ||
+            a.contains('boozy') ||
+            a.contains('sweet') ||
+            a.contains('vanilla'));
+        if (isFresh) s += 16;
+        if (isHeavy) s -= 14;
+      }
+
+      if (p.isFavorite) s += 6;
+      return MapEntry(p, s);
+    }).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    return scored.map((e) => e.key).toList();
+  }
+
   // --- Sample Data Helpers ---
   Future<void> clearSamplePerfumes() async {
     _perfumes.removeWhere((p) => p.isSample);
@@ -1216,15 +1803,7 @@ class AppState extends ChangeNotifier {
 
   // --- JSON Import & Export ---
   String exportWardrobeJson() {
-    return const JsonEncoder.withIndent('  ').convert({
-      'app': 'Scentora Perfume Wardrobe',
-      'exportedAt': DateTime.now().toIso8601String(),
-      'perfumes': _perfumes.map((p) => p.toJson()).toList(),
-      'categories': _categories.map((c) => c.toJson()).toList(),
-      'savedCombos': _savedCombos.map((c) => c.toJson()).toList(),
-      'sotdLogs': _sotdLogs.map((l) => l.toJson()).toList(),
-      'closetShelves': _closetShelves.map((s) => s.toJson()).toList(),
-    });
+    return const JsonEncoder.withIndent('  ').convert(exportWardrobePayload());
   }
 
   Future<int> importWardrobeJson(String rawJson) async {
@@ -1382,6 +1961,7 @@ class AppState extends ChangeNotifier {
     _savedCombos.insert(0, combo);
     notifyListeners();
     await _storage.saveSavedCombos(_savedCombos);
+    _scheduleAutoCloudSync();
   }
 
   Future<void> updateSavedCombo(SavedCombo updated) async {

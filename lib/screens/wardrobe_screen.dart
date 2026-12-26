@@ -12,6 +12,7 @@ import 'compare_perfumes_screen.dart';
 import 'notes_and_gaps_screen.dart';
 import 'perfume_detail_screen.dart';
 import 'scent_wheel_screen.dart';
+import 'seasonal_swap_screen.dart';
 import 'travel_capsule_screen.dart';
 
 class WardrobeScreen extends StatefulWidget {
@@ -191,6 +192,19 @@ class _WardrobeScreenState extends State<WardrobeScreen> {
                           context,
                           MaterialPageRoute(
                             builder: (_) => const ClosetMapScreen(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _ToolShortcutChip(
+                        emoji: '🔄',
+                        icon: Icons.swap_vert_circle_outlined,
+                        useEmoji: state.isBoutiqueStyle,
+                        label: strings.t('Seasonal Swap', 'التبديل الموسمي'),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const SeasonalSwapScreen(),
                           ),
                         ),
                       ),

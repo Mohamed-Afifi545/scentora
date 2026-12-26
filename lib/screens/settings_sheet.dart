@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/reminder_service.dart';
 import '../services/update_service.dart';
 import '../state/app_state.dart';
+import '../widgets/cloud_sync_card.dart';
 import '../widgets/update_dialog.dart';
 
 Future<void> showSettingsSheet(BuildContext context) async {
@@ -43,7 +44,11 @@ Future<void> showSettingsSheet(BuildContext context) async {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                 Text(strings.settings, style: theme.textTheme.headlineSmall),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
+
+                // Google Account & Private Google Drive Cloud Sync (+ Photos!)
+                const CloudSyncCard(),
+                const SizedBox(height: 18),
 
                 // Language Toggle (English default <-> Arabic RTL)
                 Text(strings.language, style: theme.textTheme.labelLarge),

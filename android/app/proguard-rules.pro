@@ -1,5 +1,7 @@
 -keep class io.flutter.** { *; }
 -keep class androidx.** { *; }
+-keep class com.google.android.gms.auth.** { *; }
+-dontwarn com.google.android.gms.**
 -dontwarn com.google.android.play.core.**
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**

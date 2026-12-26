@@ -142,7 +142,31 @@ class _HomeShellState extends State<HomeShell> {
                 ),
                 headerPill(
                   onTap: () => showSettingsSheet(context),
-                  child: const Text('⚙️', style: TextStyle(fontSize: 15)),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Text('⚙️', style: TextStyle(fontSize: 15)),
+                      if (state.isSignedInToGoogle)
+                        Positioned(
+                          top: -3,
+                          right: -3,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: state.isCloudSyncing
+                                  ? Colors.amber
+                                  : Colors.green,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: theme.colorScheme.surface,
+                                width: 1.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
                 const SizedBox(width: 6),
               ]
@@ -181,7 +205,27 @@ class _HomeShellState extends State<HomeShell> {
                 IconButton(
                   tooltip: strings.settings,
                   onPressed: () => showSettingsSheet(context),
-                  icon: const Icon(Icons.tune_rounded),
+                  icon: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(Icons.tune_rounded),
+                      if (state.isSignedInToGoogle)
+                        Positioned(
+                          top: -2,
+                          right: -2,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: state.isCloudSyncing
+                                  ? Colors.amber
+                                  : Colors.green,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ],
       ),

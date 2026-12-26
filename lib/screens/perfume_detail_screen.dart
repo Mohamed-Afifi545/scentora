@@ -690,30 +690,90 @@ class PerfumeDetailScreen extends StatelessWidget {
             ),
           ],
 
-          // Wishlist Duplicate / Similarity Checker
+          // #5 Anti-Redundancy Buy Guard + Budget Impact Check (Wishlist)
           if (perfume.isWishlist) ...[
             const SizedBox(height: 16),
             Builder(builder: (ctx) {
-              final similar = state.similarityCheckForWishlist(perfume);
+              final report = state.analyzeRedundancy(perfume);
+              final isHigh = report.verdictLevel == 'high';
+              final isMod = report.verdictLevel == 'moderate';
+              final accent = isHigh
+                  ? Colors.red.shade600
+                  : isMod
+                      ? Colors.orange.shade700
+                      : Colors.green.shade700;
+              final verdictLabel = isHigh
+                  ? strings.t(
+                      '🚨 High Overlap (${report.maxOverlapPercent}%)',
+                      '🚨 تكرار عالي (${report.maxOverlapPercent}%)',
+                    )
+                  : isMod
+                      ? strings.t(
+                          '⚠️ Moderate Overlap (${report.maxOverlapPercent}%)',
+                          '⚠️ تشابه متوسط (${report.maxOverlapPercent}%)',
+                        )
+                      : strings.t(
+                          '✅ Unique Addition (${report.maxOverlapPercent}%)',
+                          '✅ إضافة جديدة ومميزة (${report.maxOverlapPercent}%)',
+                        );
+
               return Card(
-                color: theme.colorScheme.primary.withValues(alpha: 0.08),
+                color: accent.withValues(alpha: 0.08),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: BorderSide(color: accent.withValues(alpha: 0.35)),
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        strings.t(
-                          '🛍️ Before You Buy — Wardrobe Overlap Check',
-                          '🛍️ قبل ما تشتريه — فحص التشابه مع عطورك',
-                        ),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: theme.colorScheme.primary,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              strings.t(
+                                '🛡️ Anti-Redundancy Buy Guard',
+                                '🛡️ فلتر منع الشراء المتكرر',
+                              ),
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              verdictLabel,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: (report.maxOverlapPercent / 100.0).clamp(0.0, 1.0),
+                          minHeight: 7,
+                          color: accent,
+                          backgroundColor: accent.withValues(alpha: 0.16),
                         ),
                       ),
                       const SizedBox(height: 8),
-                      if (similar.isEmpty)
+                      if (report.matches.isEmpty)
                         Text(
                           strings.t(
                             'Unique addition! Nothing in your current wardrobe closely overlaps with this scent.',
@@ -721,14 +781,29 @@ class PerfumeDetailScreen extends StatelessWidget {
                           ),
                           style: theme.textTheme.bodySmall,
                         )
-                      else
-                        ...similar.map((s) => Padding(
+                      else ...[
+                        Text(
+                          isHigh
+                              ? strings.t(
+                                  'You already own very similar DNA — consider sampling first or skipping:',
+                                  'عندك بالفعل عطر/عطور قريبة جداً منه — فكّر مرتين قبل ما تشتري إزازة كاملة:',
+                                )
+                              : strings.t(
+                                  'Closest bottles already in your wardrobe:',
+                                  'أقرب عطور موجودة بالفعل في خزانتك:',
+                                ),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 8),
+                        ...report.matches.take(4).map((m) => Padding(
                               padding: const EdgeInsets.only(bottom: 6),
                               child: Row(
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      '${s.perfume.name} (${s.perfume.brand})',
+                                      '${m.perfume.name} (${m.perfume.brand})',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w700,
                                         fontSize: 12.5,
@@ -741,22 +816,81 @@ class PerfumeDetailScreen extends StatelessWidget {
                                       vertical: 3,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: s.similarityPercent >= 65
-                                          ? Colors.orange.withValues(alpha: 0.2)
-                                          : theme.colorScheme.surface,
+                                      color: m.similarityPercent >= 70
+                                          ? Colors.red.withValues(alpha: 0.16)
+                                          : m.similarityPercent >= 45
+                                              ? Colors.orange.withValues(alpha: 0.18)
+                                              : theme.colorScheme.surface,
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Text(
-                                      '${s.similarityPercent}% ${strings.t("similar", "تشابه")}',
+                                      '${m.similarityPercent}%',
                                       style: const TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                   ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: strings.t('Compare', 'مقارنة'),
+                                    onPressed: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => ComparePerfumesScreen(
+                                          initialLeftId: perfume.id,
+                                          initialRightId: m.perfume.id,
+                                        ),
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.compare_arrows_rounded,
+                                      size: 18,
+                                    ),
+                                  ),
                                 ],
                               ),
                             )),
+                      ],
+                      if (report.budgetConfigured &&
+                          !state.hidePrices &&
+                          perfume.price != null &&
+                          perfume.currency == state.budgetCurrency) ...[
+                        const Divider(height: 16),
+                        Row(
+                          children: [
+                            Icon(
+                              report.exceedsBudget
+                                  ? Icons.warning_amber_rounded
+                                  : Icons.account_balance_wallet_outlined,
+                              size: 17,
+                              color: report.exceedsBudget
+                                  ? Colors.red.shade600
+                                  : Colors.green.shade700,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                report.exceedsBudget
+                                    ? strings.t(
+                                        'Buying this exceeds your yearly budget by ${report.remainingBudgetAfterBuy!.abs().toStringAsFixed(0)} ${state.budgetCurrency}!',
+                                        'شراء العطر ده هيتجاوز ميزانيتك السنوية بـ ${report.remainingBudgetAfterBuy!.abs().toStringAsFixed(0)} ${state.budgetCurrency}!',
+                                      )
+                                    : strings.t(
+                                        'Fits your budget! ${report.remainingBudgetAfterBuy!.toStringAsFixed(0)} ${state.budgetCurrency} remaining after buying.',
+                                        'مناسب لميزانيتك! هيتبقى ${report.remainingBudgetAfterBuy!.toStringAsFixed(0)} ${state.budgetCurrency} بعد الشراء.',
+                                      ),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: report.exceedsBudget
+                                      ? Colors.red.shade700
+                                      : Colors.green.shade700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),

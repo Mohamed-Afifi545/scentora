@@ -1386,6 +1386,68 @@ class _AddEditPerfumeScreenState extends State<AddEditPerfumeScreen> {
               labelText: strings.personalNotes,
             ),
           ),
+
+          // #5 Live Anti-Redundancy Alert while adding a new perfume!
+          if (widget.existingPerfume == null &&
+              state.ownedPerfumes.isNotEmpty &&
+              (_topNotes.isNotEmpty ||
+                  _heartNotes.isNotEmpty ||
+                  _baseNotes.isNotEmpty ||
+                  _accords.isNotEmpty))
+            Builder(builder: (ctx) {
+              final draft = Perfume(
+                id: '__draft__',
+                name: _nameCtrl.text.trim(),
+                brand: _brandCtrl.text.trim(),
+                topNotes: _topNotes,
+                heartNotes: _heartNotes,
+                baseNotes: _baseNotes,
+                accords: _accords,
+                price: double.tryParse(_priceCtrl.text.trim()),
+                currency: _currency,
+                createdAt: DateTime.now(),
+              );
+              final rep = state.analyzeRedundancy(draft);
+              if (rep.maxOverlapPercent < 60 || rep.matches.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              final top = rep.matches.first;
+              return Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Colors.orange.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.shield_outlined,
+                        color: Colors.orange,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          strings.t(
+                            '🛡️ Overlap Guard: ${rep.maxOverlapPercent}% similar to "${top.perfume.name}" already in your wardrobe!',
+                            '🛡️ تنبيه تكرار: شبه "${top.perfume.name}" اللي عندك بالفعل بنسبة ${rep.maxOverlapPercent}%!',
+                          ),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+
           const SizedBox(height: 24),
           SizedBox(
             width: double.infinity,
