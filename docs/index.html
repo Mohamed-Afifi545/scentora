@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scentora — Luxury Personal Perfume Wardrobe &amp; Smart Layering Studio</title>
+  <meta name="description" content="Organize your perfume collection, map your real closet shelves with drag &amp; drop, discover smart layering combos, and back up privately to Google Drive." />
+  <link rel="icon" type="image/png" href="logo.png" />
+  <style>
+    :root {
+      --bg: #FAF6F0;
+      --card: #FFFFFF;
+      --text: #2A211B;
+      --muted: #706055;
+      --gold: #B8924A;
+      --gold-soft: rgba(184, 146, 74, 0.14);
+      --border: #E8DEC9;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 36px 20px 64px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; padding-bottom: 24px; border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; text-decoration: none; color: inherit; }
+    .brand img { width: 54px; height: 54px; border-radius: 16px; box-shadow: 0 6px 18px rgba(0,0,0,0.08); }
+    .brand h1 { font-size: 1.6rem; letter-spacing: -0.02em; }
+    .brand span { display: block; font-size: 0.85rem; color: var(--muted); }
+    nav a {
+      color: var(--text); text-decoration: none; font-weight: 600; font-size: 0.92rem;
+      margin-left: 18px;
+    }
+    nav a:hover { color: var(--gold); }
+    .hero {
+      text-align: center; padding: 48px 16px 36px;
+    }
+    .pill {
+      display: inline-block; padding: 6px 14px; border-radius: 999px;
+      background: var(--gold-soft); color: var(--gold); font-weight: 700; font-size: 0.82rem;
+      margin-bottom: 14px;
+    }
+    .hero h2 { font-size: clamp(1.9rem, 4vw, 2.7rem); line-height: 1.2; margin-bottom: 14px; }
+    .hero p { max-width: 640px; margin: 0 auto 28px; color: var(--muted); font-size: 1.04rem; }
+    .cta-row { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 13px 24px; border-radius: 14px; font-weight: 700; text-decoration: none;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary { background: var(--gold); color: #fff; }
+    .btn-outline { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px; margin-top: 28px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 20px; padding: 22px;
+      box-shadow: 0 4px 14px rgba(42,33,27,0.04);
+    }
+    .card .icon { font-size: 1.7rem; margin-bottom: 10px; }
+    .card h3 { font-size: 1.05rem; margin-bottom: 6px; }
+    .card p { font-size: 0.9rem; color: var(--muted); }
+    footer {
+      margin-top: 52px; padding-top: 22px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+      gap: 12px; font-size: 0.86rem; color: var(--muted);
+    }
+    footer a { color: var(--gold); text-decoration: none; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="./">
+        <img src="logo.png" alt="Scentora Logo" />
+        <div>
+          <h1>Scentora</h1>
+          <span>Perfume Wardrobe &amp; Smart Layering Studio</span>
+        </div>
+      </a>
+      <nav>
+        <a href="#features">Features</a>
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="https://github.com/Mohamed-Afifi545/scentora/releases/latest">Download APK</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <span class="pill">✨ English &amp; Full Arabic RTL Support</span>
+      <h2>Your Personal Perfume Wardrobe, Closet Map &amp; Layering Studio</h2>
+      <p>
+        Track every bottle in your collection, organize 40+ perfumes per shelf with freeform drag &amp; drop,
+        discover harmonious layering combinations, and back up privately to your own Google Drive.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/Mohamed-Afifi545/scentora/releases/latest">
+          ⬇ Download Latest Android APK
+        </a>
+        <a class="btn btn-outline" href="privacy.html">
+          🔒 Privacy Policy
+        </a>
+      </div>
+    </section>
+
+    <section id="features" class="grid">
+      <div class="card">
+        <div class="icon">🗄️</div>
+        <h3>Freeform Drag &amp; Drop Closet Map</h3>
+        <p>Mirror your real closet shelves (40+ bottles per shelf), customize bottle icon sizes, add shelf photos, and locate any scent with 2D Neighbor GPS.</p>
+      </div>
+      <div class="card">
+        <div class="icon">✨</div>
+        <h3>Smart Layering Studio</h3>
+        <p>Instant compatibility scores, spray-order guidance, top combos by occasion, and dual-bottle spotlight right on your Closet Map.</p>
+      </div>
+      <div class="card">
+        <div class="icon">☀️</div>
+        <h3>Live Weather &amp; Seasonal Swap</h3>
+        <p>Real-time temperature &amp; humidity scent recommendations for your city, plus seasonal front/back shelf rotation guidance.</p>
+      </div>
+      <div class="card">
+        <div class="icon">🛡️</div>
+        <h3>Budget &amp; Anti-Redundancy Guard</h3>
+        <p>Check wardrobe overlap % before buying wishlist perfumes, compare bottles side-by-side, and track yearly perfume spending.</p>
+      </div>
+      <div class="card">
+        <div class="icon">☁️</div>
+        <h3>Private Google Drive Sync</h3>
+        <p>Optional Google Sign-In backs up your wardrobe, shelves, and personal photos privately inside your own hidden Drive app folder.</p>
+      </div>
+      <div class="card">
+        <div class="icon">🌿</div>
+        <h3>23,800+ Offline Catalog &amp; Importer</h3>
+        <p>Instant offline perfume lookup, built-in Fragrantica importer, Dupe Finder, Scent Wheel, SOTD calendar, and full Arabic note translation.</p>
+      </div>
+    </section>
+
+    <footer>
+      <span>© 2026 Scentora • Personal Fragrance Wardrobe</span>
+      <div>
+        <a href="privacy.html">Privacy Policy</a> ·
+        <a href="mailto:mada2010545@gmail.com">Support</a>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

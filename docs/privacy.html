@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Scentora</title>
+  <link rel="icon" type="image/png" href="logo.png" />
+  <style>
+    :root {
+      --bg: #FAF6F0;
+      --card: #FFFFFF;
+      --text: #2A211B;
+      --muted: #6C5C51;
+      --gold: #B8924A;
+      --border: #E8DEC9;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.75;
+    }
+    .wrap { max-width: 780px; margin: 0 auto; padding: 36px 20px 64px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 22px; padding: 32px;
+      box-shadow: 0 4px 16px rgba(42,33,27,0.05);
+    }
+    .back { display: inline-block; margin-bottom: 18px; color: var(--gold); text-decoration: none; font-weight: 700; }
+    h1 { font-size: 1.85rem; margin-bottom: 6px; }
+    .updated { color: var(--muted); font-size: 0.9rem; margin-bottom: 24px; }
+    h2 { font-size: 1.15rem; margin: 22px 0 8px; color: var(--text); }
+    p, li { color: var(--muted); font-size: 0.96rem; }
+    ul { padding-left: 20px; margin: 8px 0 12px; }
+    li { margin-bottom: 6px; }
+    code { background: #F5EFE4; padding: 2px 6px; border-radius: 6px; font-size: 0.88rem; color: var(--text); }
+    a { color: var(--gold); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a class="back" href="./">← Back to Scentora</a>
+    <div class="card">
+      <h1>Privacy Policy — Scentora</h1>
+      <p class="updated">Last updated: December 27, 2026</p>
+
+      <p>
+        <strong>Scentora</strong> ("the App") is a personal perfume wardrobe, closet map, and smart layering application.
+        We respect your privacy and designed Scentora so your fragrance collection stays under your direct control.
+      </p>
+
+      <h2>1. Data Stored Locally on Your Device</h2>
+      <p>
+        All perfume entries, notes, accords, closet shelf layouts, personal bottle/shelf photos, layering combinations,
+        scent-of-the-day logs, and budget preferences are stored locally on your device. Scentora does not operate a
+        centralized backend server that collects, profiles, or sells your personal data.
+      </p>
+
+      <h2>2. Optional Google Account Sign-In &amp; Google Drive Backup</h2>
+      <p>If you voluntarily sign in with your Google Account to enable cloud backup and cross-device sync:</p>
+      <ul>
+        <li>Scentora requests basic profile information (<code>email</code>, <code>profile</code>) solely to show your signed-in account inside the app.</li>
+        <li>Scentora requests only the non-sensitive <code>https://www.googleapis.com/auth/drive.appdata</code> scope, which grants access exclusively to a hidden, app-specific folder inside your own Google Drive.</li>
+        <li>Scentora <strong>cannot</strong> view, read, modify, or delete any of your personal Google Drive files or folders.</li>
+        <li>Your wardrobe backup file (<code>scentora_wardrobe_v1.json</code>) and personal bottle/shelf photos are saved strictly inside your own Google Drive app folder so you can restore them across your devices.</li>
+        <li>You can sign out at any time inside Scentora or revoke access directly in your <a href="https://myaccount.google.com/permissions">Google Account Permissions</a>.</li>
+      </ul>
+
+      <h2>3. Optional Third-Party Services</h2>
+      <ul>
+        <li><strong>Open-Meteo Weather API:</strong> When using live weather scent picks, only your chosen city coordinates are sent to Open-Meteo to retrieve current temperature and humidity.</li>
+        <li><strong>User-Provided API Keys:</strong> If you optionally enter your own Gemini or Tavily API key in Settings, requests are sent directly from your device to those providers.</li>
+      </ul>
+
+      <h2>4. Data Sharing &amp; Advertising</h2>
+      <p>
+        Scentora contains no third-party advertising SDKs and never sells, rents, or shares your personal data or Google user data with third parties.
+      </p>
+
+      <h2>5. Contact &amp; Deletion Requests</h2>
+      <p>
+        For privacy questions or support, contact <a href="mailto:mada2010545@gmail.com">mada2010545@gmail.com</a>.
+      </p>
+    </div>
+  </div>
+</body>
+</html>
