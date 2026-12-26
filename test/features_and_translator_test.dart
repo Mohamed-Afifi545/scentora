@@ -212,4 +212,58 @@ void main() {
     );
     expect(UpdateService.sanitizeRepo(''), UpdateService.defaultRepo);
   });
+
+  test('Freeform ClosetShelf supports drag placement, multi-shelf moves, and 2D Neighbor GPS', () async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+
+    final pLeft = await state.addPerfume(Perfume(
+      id: '',
+      name: 'Libre Intense',
+      brand: 'YSL',
+      createdAt: DateTime.now(),
+    ));
+    final pCenter = await state.addPerfume(Perfume(
+      id: '',
+      name: 'Delina',
+      brand: 'PDM',
+      createdAt: DateTime.now(),
+    ));
+    final pRight = await state.addPerfume(Perfume(
+      id: '',
+      name: 'Khamrah',
+      brand: 'Lattafa',
+      createdAt: DateTime.now(),
+    ));
+    final pFront = await state.addPerfume(Perfume(
+      id: '',
+      name: 'Vanilla 28',
+      brand: 'Kayali',
+      createdAt: DateTime.now(),
+    ));
+
+    final shelfId = state.closetShelves.first.id;
+    await state.placeOrMovePerfumeOnShelf(shelfId: shelfId, perfumeId: pLeft.id, x: 0.30, y: 0.30);
+    await state.placeOrMovePerfumeOnShelf(shelfId: shelfId, perfumeId: pCenter.id, x: 0.50, y: 0.30);
+    await state.placeOrMovePerfumeOnShelf(shelfId: shelfId, perfumeId: pRight.id, x: 0.72, y: 0.32);
+    await state.placeOrMovePerfumeOnShelf(shelfId: shelfId, perfumeId: pFront.id, x: 0.52, y: 0.60);
+
+    final loc = state.locatePerfumeInCloset(pCenter.id);
+    expect(loc, isNotNull);
+    expect(loc!.leftNeighbor?.id, pLeft.id);
+    expect(loc.rightNeighbor?.id, pRight.id);
+    expect(loc.frontNeighbor?.id, pFront.id);
+    expect(loc.depthZone(true), 'في عمق الرف (ورا)');
+    expect(loc.horizZone(true), 'في الوسط');
+
+    // Moving to a second shelf removes from first shelf cleanly
+    final sh2 = await state.addClosetShelf('Vanity Tray');
+    await state.placeOrMovePerfumeOnShelf(shelfId: sh2.id, perfumeId: pCenter.id, x: 0.80, y: 0.80);
+    final movedLoc = state.locatePerfumeInCloset(pCenter.id);
+    expect(movedLoc?.shelf.id, sh2.id);
+    expect(state.closetShelves.first.placements.any((pl) => pl.perfumeId == pCenter.id), isFalse);
+    expect(movedLoc!.depthZone(true), 'قدام إيدك (الأمام)');
+    expect(movedLoc.horizZone(true), 'ناحية اليمين');
+  });
 }

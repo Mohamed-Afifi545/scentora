@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../widgets/perfume_bottle_art.dart';
 import '../widgets/save_combo_dialog.dart';
 import '../widgets/share_combo_card.dart';
+import 'closet_map_screen.dart';
 import 'perfume_detail_screen.dart';
 
 class LayeringStudioScreen extends StatefulWidget {
@@ -430,6 +431,37 @@ class _LayeringStudioScreenState extends State<LayeringStudioScreen> {
                                     Row(
                                       mainAxisAlignment: MainAxisAlignment.end,
                                       children: [
+                                        IconButton(
+                                          tooltip: strings.t(
+                                            'Locate Both in Closet',
+                                            'أماكن الإزازتين في الدولاب',
+                                          ),
+                                          onPressed: () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => ClosetMapScreen(
+                                                initialHighlightIds: [
+                                                  rec.firstSpray.id,
+                                                  rec.secondSpray.id,
+                                                ],
+                                                initialHighlightRoles: [
+                                                  strings.t(
+                                                    '1️⃣ Base',
+                                                    '1️⃣ الأولى',
+                                                  ),
+                                                  strings.t(
+                                                    '2️⃣ Top',
+                                                    '2️⃣ الثانية',
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          icon: const Icon(
+                                            Icons.my_location_rounded,
+                                            size: 19,
+                                          ),
+                                        ),
                                         IconButton(
                                           tooltip: strings.t(
                                             'Wear Combo Today',

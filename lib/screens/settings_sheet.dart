@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -12,7 +13,6 @@ Future<void> showSettingsSheet(BuildContext context) async {
   final state = AppStateScope.of(context);
   final apiKeyCtrl = TextEditingController(text: state.geminiApiKey);
   final tavilyKeyCtrl = TextEditingController(text: state.tavilyApiKey);
-  final githubRepoCtrl = TextEditingController(text: state.githubRepo);
   final versionFuture = UpdateService.getCurrentVersion();
   bool checkingUpdate = false;
 
@@ -375,11 +375,68 @@ Future<void> showSettingsSheet(BuildContext context) async {
                   ],
                 ),
 
+                if (kIsWeb) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    strings.t(
+                      'Web Preview Samples',
+                      'بيانات العينات (نسخة الويب)',
+                    ),
+                    style: theme.textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: () async {
+                            await state.restoreSamplePerfumes();
+                            if (ctx.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(strings.t(
+                                    'Sample wardrobe loaded!',
+                                    'تم تحميل العطور التجريبية!',
+                                  )),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                          label: Text(strings.t('Load Samples', 'تحميل العينات')),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: state.hasSamplePerfumes
+                              ? () async {
+                                  await state.clearSamplePerfumes();
+                                  if (ctx.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(strings.t(
+                                          'Sample perfumes cleared.',
+                                          'تم مسح العطور التجريبية.',
+                                        )),
+                                      ),
+                                    );
+                                  }
+                                }
+                              : null,
+                          icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                          label: Text(strings.t('Clear Samples', 'مسح العينات')),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+
                 const SizedBox(height: 22),
                 const Divider(),
                 const SizedBox(height: 12),
 
-                // App Updates via GitHub Releases
+                // App Updates (Clean, no repo details exposed)
                 StatefulBuilder(
                   builder: (innerCtx, setInnerState) {
                     return Column(
@@ -390,8 +447,8 @@ Future<void> showSettingsSheet(BuildContext context) async {
                           children: [
                             Text(
                               strings.t(
-                                '🚀 App Updates (GitHub)',
-                                '🚀 تحديثات التطبيق (GitHub)',
+                                '🚀 App Updates',
+                                '🚀 تحديثات التطبيق',
                               ),
                               style: theme.textTheme.labelLarge,
                             ),
@@ -424,127 +481,79 @@ Future<void> showSettingsSheet(BuildContext context) async {
                         const SizedBox(height: 6),
                         Text(
                           strings.t(
-                            'Automatically notifies you when a new Scentora.apk is published to GitHub Releases.',
-                            'بيبعتلك إشعار تلقائي أول ما ينزل إصدار جديد من Scentora.apk على GitHub Releases.',
+                            'Automatically notifies you when a new version of Scentora is ready — updates in-place without losing your perfumes.',
+                            'بيبعتلك إشعار تلقائي أول ما ينزل إصدار جديد من سينتورا — وبيحدّث في مكانه من غير ما يمسح أي عطر.',
                           ),
                           style: theme.textTheme.bodySmall,
                         ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: githubRepoCtrl,
-                                decoration: const InputDecoration(
-                                  hintText: 'owner/repo',
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            FilledButton.tonal(
-                              onPressed: () async {
-                                await state.setGithubRepo(githubRepoCtrl.text);
-                                githubRepoCtrl.text = state.githubRepo;
-                                if (ctx.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(strings.t(
-                                        'GitHub repo saved: ${state.githubRepo}',
-                                        'تم حفظ مستودع GitHub: ${state.githubRepo}',
-                                      )),
-                                    ),
-                                  );
-                                }
-                              },
-                              child: Text(strings.save),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FilledButton.icon(
-                                onPressed: checkingUpdate
-                                    ? null
-                                    : () async {
-                                        setInnerState(() => checkingUpdate = true);
-                                        final res = await state.checkForUpdates(
-                                          silent: false,
-                                        );
-                                        if (!innerCtx.mounted) return;
-                                        setInnerState(() => checkingUpdate = false);
-                                        if (!ctx.mounted) return;
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: checkingUpdate
+                                ? null
+                                : () async {
+                                    setInnerState(() => checkingUpdate = true);
+                                    final res = await state.checkForUpdates(
+                                      silent: false,
+                                    );
+                                    if (!innerCtx.mounted) return;
+                                    setInnerState(() => checkingUpdate = false);
+                                    if (!ctx.mounted) return;
 
-                                        if (res.status ==
-                                                UpdateCheckStatus.updateAvailable &&
-                                            res.update != null) {
-                                          await showUpdateDialog(ctx, res.update!);
-                                        } else if (res.status ==
-                                            UpdateCheckStatus.upToDate) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(
-                                              content: Text(strings.t(
-                                                '✅ You are on the latest version (v${res.currentVersion})!',
-                                                '✅ إنتِ بالفعل على أحدث إصدار (v${res.currentVersion})!',
-                                              )),
-                                            ),
-                                          );
-                                        } else if (res.status ==
-                                            UpdateCheckStatus.noReleases) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(
-                                              content: Text(strings.t(
-                                                'No releases found yet on ${state.githubRepo}.',
-                                                'مفيش إصدارات منشورة لسه على ${state.githubRepo}.',
-                                              )),
-                                            ),
-                                          );
-                                        } else {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(
-                                              content: Text(strings.t(
-                                                'Could not check GitHub updates (${res.errorMessage ?? 'network error'}).',
-                                                'تعذر فحص تحديثات GitHub (${res.errorMessage ?? 'تأكدي من الإنترنت'}).',
-                                              )),
-                                            ),
-                                          );
-                                        }
-                                      },
-                                icon: checkingUpdate
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
+                                    if (res.status ==
+                                            UpdateCheckStatus.updateAvailable &&
+                                        res.update != null) {
+                                      await showUpdateDialog(ctx, res.update!);
+                                    } else if (res.status ==
+                                        UpdateCheckStatus.upToDate) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(strings.t(
+                                            '✅ You are on the latest version (v${res.currentVersion})!',
+                                            '✅ إنتِ بالفعل على أحدث إصدار (v${res.currentVersion})!',
+                                          )),
                                         ),
-                                      )
-                                    : const Icon(Icons.refresh_rounded, size: 18),
-                                label: Text(
-                                  checkingUpdate
-                                      ? strings.t('Checking...', 'جاري الفحص...')
-                                      : strings.t(
-                                          'Check for Updates',
-                                          'البحث عن تحديثات',
+                                      );
+                                    } else if (res.status ==
+                                        UpdateCheckStatus.noReleases) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(strings.t(
+                                            'No updates available right now.',
+                                            'مفيش تحديثات متاحة حالياً.',
+                                          )),
                                         ),
-                                ),
-                              ),
+                                      );
+                                    } else {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(strings.t(
+                                            'Could not check for updates. Please check your internet connection.',
+                                            'تعذر فحص التحديثات. تأكدي من اتصالك بالإنترنت.',
+                                          )),
+                                        ),
+                                      );
+                                    }
+                                  },
+                            icon: checkingUpdate
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.refresh_rounded, size: 18),
+                            label: Text(
+                              checkingUpdate
+                                  ? strings.t('Checking...', 'جاري الفحص...')
+                                  : strings.t(
+                                      'Check for Updates',
+                                      'البحث عن تحديثات',
+                                    ),
                             ),
-                            const SizedBox(width: 8),
-                            OutlinedButton(
-                              onPressed: () async {
-                                final uri = Uri.parse(
-                                  'https://github.com/${state.githubRepo}/releases',
-                                );
-                                await launchUrl(
-                                  uri,
-                                  mode: LaunchMode.externalApplication,
-                                );
-                              },
-                              child: Text(strings.t('Releases ↗', 'الإصدارات ↗')),
-                            ),
-                          ],
+                          ),
                         ),
                       ],
                     );

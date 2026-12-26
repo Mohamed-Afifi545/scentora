@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import '../l10n/scent_translator.dart';
 import '../models/perfume.dart';
 import '../state/app_state.dart';
+import '../widgets/freeform_closet_view.dart';
 import '../widgets/perfume_bottle_art.dart';
 import '../widgets/perfume_card.dart';
 import '../widgets/share_shelf_card.dart';
 import 'add_edit_perfume_screen.dart';
+import 'closet_map_screen.dart';
 import 'compare_perfumes_screen.dart';
 import 'notes_and_gaps_screen.dart';
 import 'perfume_detail_screen.dart';
@@ -21,6 +23,7 @@ class WardrobeScreen extends StatefulWidget {
 
 class _WardrobeScreenState extends State<WardrobeScreen> {
   final TextEditingController _searchController = TextEditingController();
+  bool _isClosetDragging = false;
 
   @override
   void dispose() {
@@ -111,6 +114,9 @@ class _WardrobeScreenState extends State<WardrobeScreen> {
     }
 
     return CustomScrollView(
+      physics: _isClosetDragging
+          ? const NeverScrollableScrollPhysics()
+          : null,
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
@@ -170,12 +176,25 @@ class _WardrobeScreenState extends State<WardrobeScreen> {
                 ),
                 const SizedBox(height: 10),
 
-                // Quick Luxury Tools Strip (Wheel · Compare · Travel · Notes & Gaps · Share Shelf)
+                // Quick Luxury Tools Strip (Closet Map · Wheel · Compare · Travel · Notes & Gaps · Share Shelf)
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: Row(
                     children: [
+                      _ToolShortcutChip(
+                        emoji: '🗄️',
+                        icon: Icons.shelves,
+                        useEmoji: state.isBoutiqueStyle,
+                        label: strings.t('Closet Map', 'خريطة الدولاب'),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const ClosetMapScreen(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       _ToolShortcutChip(
                         emoji: '🎡',
                         icon: Icons.casino_outlined,
@@ -533,8 +552,29 @@ class _WardrobeScreenState extends State<WardrobeScreen> {
               ),
             ),
           )
+        else if (state.isShelfView && !state.wishlistOnly && !state.archiveOnly)
+          // FREEFORM DRAG & DROP CLOSET MAP (Unlimited bottles per shelf + 2D Neighbor GPS!)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 96),
+              child: FreeformClosetView(
+                externalSearchQuery: state.searchQuery,
+                activeFilterIds: (state.selectedCategoryId != null ||
+                        state.favoritesOnly ||
+                        state.trayOnly ||
+                        state.selectedNoteFilter != null)
+                    ? filtered.map((p) => p.id).toSet()
+                    : null,
+                onDragActiveChanged: (active) {
+                  if (_isClosetDragging != active) {
+                    setState(() => _isClosetDragging = active);
+                  }
+                },
+              ),
+            ),
+          )
         else if (state.isShelfView)
-          // BOUTIQUE SHELF VIEW (Rows of 3 bottles resting on luxury wooden/marble ledges!)
+          // BOUTIQUE SHELF VIEW (Wishlist / Archive shelf ledges)
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
             sliver: SliverList(

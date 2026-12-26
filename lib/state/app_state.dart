@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../data/seed_data.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/scent_translator.dart';
+import '../models/closet_shelf.dart';
 import '../models/perfume.dart';
 import '../services/layering_engine.dart';
 import '../services/reminder_service.dart';
@@ -18,6 +21,7 @@ class AppState extends ChangeNotifier {
   List<PerfumeCategory> _categories = [];
   List<SavedCombo> _savedCombos = [];
   List<ScentOfTheDayEntry> _sotdLogs = [];
+  List<ClosetShelf> _closetShelves = [];
   bool _isArabic = false;
   bool _isDarkMode = false;
   bool _isBoutiqueStyle = true;
@@ -56,6 +60,7 @@ class AppState extends ChangeNotifier {
   List<PerfumeCategory> get categories => List.unmodifiable(_categories);
   List<SavedCombo> get savedCombos => List.unmodifiable(_savedCombos);
   List<ScentOfTheDayEntry> get sotdLogs => List.unmodifiable(_sotdLogs);
+  List<ClosetShelf> get closetShelves => List.unmodifiable(_closetShelves);
   bool get isArabic => _isArabic;
   bool get isDarkMode => _isDarkMode;
   bool get isBoutiqueStyle => _isBoutiqueStyle;
@@ -106,8 +111,24 @@ class AppState extends ChangeNotifier {
 
     if (!initialized) {
       _categories = SeedData.defaultCategories();
-      _perfumes = []; // Starts completely empty — no sample perfumes
-      _savedCombos = [];
+      if (kIsWeb) {
+        // Web preview comes pre-loaded with rich sample data for live exploration
+        _perfumes = SeedData.sampleWardrobe();
+        _savedCombos = SeedData.sampleCombos();
+        _sotdLogs = SeedData.sampleSotdLogs();
+        _closetShelves = SeedData.sampleClosetShelves();
+        await _storage.saveSavedCombos(_savedCombos);
+        await _storage.saveSotdLogs(_sotdLogs);
+        await _storage.saveClosetShelves(_closetShelves);
+        await _storage.markWebSeeded();
+      } else {
+        // Android APK starts completely empty — 0 sample perfumes
+        _perfumes = [];
+        _savedCombos = [];
+        _sotdLogs = [];
+        _closetShelves = SeedData.defaultEmptyClosetShelves();
+        await _storage.saveClosetShelves(_closetShelves);
+      }
       await _storage.saveCategories(_categories);
       await _storage.savePerfumes(_perfumes);
       await _storage.markInitialized();
@@ -120,6 +141,28 @@ class AppState extends ChangeNotifier {
       _perfumes = await _storage.loadPerfumes();
       _savedCombos = await _storage.loadSavedCombos();
       _sotdLogs = await _storage.loadSotdLogs();
+      _closetShelves = await _storage.loadClosetShelves();
+
+      // If Web preview was previously initialized empty, seed rich samples once
+      if (kIsWeb && _perfumes.isEmpty && !(await _storage.isWebSeeded())) {
+        _perfumes = SeedData.sampleWardrobe();
+        if (_savedCombos.isEmpty) _savedCombos = SeedData.sampleCombos();
+        if (_sotdLogs.isEmpty) _sotdLogs = SeedData.sampleSotdLogs();
+        _closetShelves = SeedData.sampleClosetShelves();
+        await _storage.savePerfumes(_perfumes);
+        await _storage.saveSavedCombos(_savedCombos);
+        await _storage.saveSotdLogs(_sotdLogs);
+        await _storage.saveClosetShelves(_closetShelves);
+        await _storage.markWebSeeded();
+      }
+
+      if (_closetShelves.isEmpty) {
+        final hasSampleIds = _perfumes.any((p) => p.id.startsWith('sample_'));
+        _closetShelves = (kIsWeb && hasSampleIds)
+            ? SeedData.sampleClosetShelves()
+            : SeedData.defaultEmptyClosetShelves();
+        await _storage.saveClosetShelves(_closetShelves);
+      }
     }
 
     _isLoading = false;
@@ -434,9 +477,15 @@ class AppState extends ChangeNotifier {
     _savedCombos.removeWhere(
       (c) => c.basePerfumeId == id || c.topPerfumeId == id,
     );
+    _closetShelves = _closetShelves
+        .map((s) => s.copyWith(
+              placements: s.placements.where((pl) => pl.perfumeId != id).toList(),
+            ))
+        .toList();
     notifyListeners();
     await _storage.savePerfumes(_perfumes);
     await _storage.saveSavedCombos(_savedCombos);
+    await _storage.saveClosetShelves(_closetShelves);
   }
 
   Future<void> toggleFavorite(String id) async {
@@ -489,8 +538,14 @@ class AppState extends ChangeNotifier {
       inMonthlyTray: false,
       fillLevel: status == 'finished' ? 0.0 : _perfumes[idx].fillLevel,
     );
+    _closetShelves = _closetShelves
+        .map((s) => s.copyWith(
+              placements: s.placements.where((pl) => pl.perfumeId != id).toList(),
+            ))
+        .toList();
     notifyListeners();
     await _storage.savePerfumes(_perfumes);
+    await _storage.saveClosetShelves(_closetShelves);
   }
 
   Future<void> restoreFromArchive(String id) async {
@@ -888,6 +943,231 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  // --- Freeform Closet Map (Unlimited Bottles per Shelf + 2D Neighbor GPS) ---
+  List<Perfume> get unplacedOwnedPerfumes {
+    final placedIds = <String>{};
+    for (final s in _closetShelves) {
+      for (final pl in s.placements) {
+        placedIds.add(pl.perfumeId);
+      }
+    }
+    return ownedPerfumes.where((p) => !placedIds.contains(p.id)).toList();
+  }
+
+  Future<ClosetShelf> addClosetShelf(String name) async {
+    final trimmed = name.trim().isEmpty
+        ? 'Shelf ${_closetShelves.length + 1}'
+        : name.trim();
+    final shelf = ClosetShelf(
+      id: 'shelf_${_uuid.v4().substring(0, 8)}',
+      name: trimmed,
+      placements: const [],
+    );
+    _closetShelves.add(shelf);
+    notifyListeners();
+    await _storage.saveClosetShelves(_closetShelves);
+    return shelf;
+  }
+
+  Future<void> renameClosetShelf(String shelfId, String newName) async {
+    final idx = _closetShelves.indexWhere((s) => s.id == shelfId);
+    if (idx == -1 || newName.trim().isEmpty) return;
+    _closetShelves[idx] = _closetShelves[idx].copyWith(name: newName.trim());
+    notifyListeners();
+    await _storage.saveClosetShelves(_closetShelves);
+  }
+
+  Future<void> setClosetShelfPhoto(String shelfId, String? photoPath) async {
+    final idx = _closetShelves.indexWhere((s) => s.id == shelfId);
+    if (idx == -1) return;
+    _closetShelves[idx] = photoPath == null
+        ? _closetShelves[idx].copyWith(clearPhoto: true)
+        : _closetShelves[idx].copyWith(photoPath: photoPath);
+    notifyListeners();
+    await _storage.saveClosetShelves(_closetShelves);
+  }
+
+  Future<void> setClosetShelfIconScale(String shelfId, double scale) async {
+    final idx = _closetShelves.indexWhere((s) => s.id == shelfId);
+    if (idx == -1) return;
+    _closetShelves[idx] = _closetShelves[idx].copyWith(
+      iconScale: scale.clamp(0.55, 1.45),
+    );
+    notifyListeners();
+    await _storage.saveClosetShelves(_closetShelves);
+  }
+
+  Future<void> deleteClosetShelf(String shelfId) async {
+    if (_closetShelves.length <= 1) return;
+    _closetShelves.removeWhere((s) => s.id == shelfId);
+    notifyListeners();
+    await _storage.saveClosetShelves(_closetShelves);
+  }
+
+  Future<void> placeOrMovePerfumeOnShelf({
+    required String shelfId,
+    required String perfumeId,
+    required double x,
+    required double y,
+  }) async {
+    final targetIdx = _closetShelves.indexWhere((s) => s.id == shelfId);
+    if (targetIdx == -1) return;
+
+    // Remove bottle from any existing shelf so every bottle exists in exactly one physical spot
+    final cleaned = _closetShelves
+        .map((s) => s.copyWith(
+              placements: s.placements
+                  .where((pl) => pl.perfumeId != perfumeId)
+                  .toList(),
+            ))
+        .toList();
+
+    final target = cleaned[targetIdx];
+    final nextPlacements = [
+      ...target.placements,
+      ClosetPlacement(
+        perfumeId: perfumeId,
+        x: x.clamp(0.04, 0.96),
+        y: y.clamp(0.08, 0.89),
+      ),
+    ];
+    cleaned[targetIdx] = target.copyWith(placements: nextPlacements);
+    _closetShelves = cleaned;
+    notifyListeners();
+    await _storage.saveClosetShelves(_closetShelves);
+  }
+
+  Future<void> removePerfumeFromCloset(String perfumeId) async {
+    _closetShelves = _closetShelves
+        .map((s) => s.copyWith(
+              placements: s.placements
+                  .where((pl) => pl.perfumeId != perfumeId)
+                  .toList(),
+            ))
+        .toList();
+    notifyListeners();
+    await _storage.saveClosetShelves(_closetShelves);
+  }
+
+  Future<void> placeAllUnplacedOnShelf(String shelfId) async {
+    final idx = _closetShelves.indexWhere((s) => s.id == shelfId);
+    if (idx == -1) return;
+    final missing = unplacedOwnedPerfumes;
+    if (missing.isEmpty) return;
+
+    final current = List<ClosetPlacement>.from(_closetShelves[idx].placements);
+    final total = current.length + missing.length;
+    final cols = math.min(10, math.max(4, math.sqrt(total * 2.0).ceil()));
+    final rows = (total / cols).ceil();
+
+    for (int i = 0; i < missing.length; i++) {
+      final slot = current.length;
+      final r = slot ~/ cols;
+      final c = slot % cols;
+      final x = cols == 1 ? 0.5 : 0.08 + (c / (cols - 1)) * 0.84;
+      final y = rows <= 1 ? 0.56 : 0.16 + (r / (rows - 1)) * 0.68;
+      current.add(ClosetPlacement(perfumeId: missing[i].id, x: x, y: y));
+    }
+
+    _closetShelves[idx] = _closetShelves[idx].copyWith(placements: current);
+    notifyListeners();
+    await _storage.saveClosetShelves(_closetShelves);
+  }
+
+  Future<void> autoTidyClosetShelf(String shelfId) async {
+    final idx = _closetShelves.indexWhere((s) => s.id == shelfId);
+    if (idx == -1) return;
+    final current = List<ClosetPlacement>.from(_closetShelves[idx].placements);
+    final n = current.length;
+    if (n <= 1) return;
+
+    // Preserve approximate physical clusters (back-to-front bands, then left-to-right)
+    current.sort((a, b) {
+      final bandA = (a.y * 4).floor();
+      final bandB = (b.y * 4).floor();
+      return bandA != bandB ? bandA.compareTo(bandB) : a.x.compareTo(b.x);
+    });
+
+    final cols = math.min(10, math.max(3, math.sqrt(n * 2.2).ceil()));
+    final rows = (n / cols).ceil();
+    final tidied = <ClosetPlacement>[];
+    for (int i = 0; i < n; i++) {
+      final r = i ~/ cols;
+      final c = i % cols;
+      final rowCount = (r == rows - 1 && n % cols != 0) ? (n % cols) : cols;
+      final x = rowCount == 1 ? 0.5 : 0.08 + (c / (rowCount - 1)) * 0.84;
+      final y = rows == 1 ? 0.56 : 0.18 + (r / (rows - 1)) * 0.64;
+      tidied.add(current[i].copyWith(x: x, y: y));
+    }
+
+    _closetShelves[idx] = _closetShelves[idx].copyWith(placements: tidied);
+    notifyListeners();
+    await _storage.saveClosetShelves(_closetShelves);
+  }
+
+  /// Computes live 2D spatial GPS region + closest Left, Right & Front neighbors
+  /// for a bottle anywhere on any freeform shelf (even among 40+ perfumes!).
+  ClosetLocationInfo? locatePerfumeInCloset(String perfumeId) {
+    final perfume = getPerfumeById(perfumeId);
+    if (perfume == null) return null;
+
+    for (int sIdx = 0; sIdx < _closetShelves.length; sIdx++) {
+      final shelf = _closetShelves[sIdx];
+      ClosetPlacement? found;
+      for (final pl in shelf.placements) {
+        if (pl.perfumeId == perfumeId) {
+          found = pl;
+          break;
+        }
+      }
+      if (found == null) continue;
+
+      Perfume? leftN;
+      double leftDist = double.infinity;
+      Perfume? rightN;
+      double rightDist = double.infinity;
+      Perfume? frontN;
+      double frontDist = double.infinity;
+
+      for (final otherPl in shelf.placements) {
+        if (otherPl.perfumeId == perfumeId) continue;
+        final otherP = getPerfumeById(otherPl.perfumeId);
+        if (otherP == null) continue;
+
+        final dx = otherPl.x - found.x;
+        final dy = otherPl.y - found.y;
+        final dist = math.sqrt(dx * dx + dy * dy);
+
+        // Same rough depth band -> Left / Right neighbor
+        if (dy.abs() < 0.20) {
+          if (dx < -0.025 && dist < leftDist) {
+            leftDist = dist;
+            leftN = otherP;
+          } else if (dx > 0.025 && dist < rightDist) {
+            rightDist = dist;
+            rightN = otherP;
+          }
+        }
+        // Directly in front (larger y, close horizontally)
+        if (dy > 0.07 && dx.abs() < 0.18 && dist < frontDist) {
+          frontDist = dist;
+          frontN = otherP;
+        }
+      }
+
+      return ClosetLocationInfo(
+        shelf: shelf,
+        shelfIndex: sIdx,
+        placement: found,
+        perfume: perfume,
+        frontNeighbor: frontN,
+        leftNeighbor: leftN,
+        rightNeighbor: rightN,
+      );
+    }
+    return null;
+  }
+
   // --- Sample Data Helpers ---
   Future<void> clearSamplePerfumes() async {
     _perfumes.removeWhere((p) => p.isSample);
@@ -895,9 +1175,17 @@ class AppState extends ChangeNotifier {
     _savedCombos.removeWhere(
       (c) => !validIds.contains(c.basePerfumeId) || !validIds.contains(c.topPerfumeId),
     );
+    _closetShelves = _closetShelves
+        .map((s) => s.copyWith(
+              placements: s.placements
+                  .where((pl) => validIds.contains(pl.perfumeId))
+                  .toList(),
+            ))
+        .toList();
     notifyListeners();
     await _storage.savePerfumes(_perfumes);
     await _storage.saveSavedCombos(_savedCombos);
+    await _storage.saveClosetShelves(_closetShelves);
   }
 
   Future<void> restoreSamplePerfumes() async {
@@ -906,8 +1194,24 @@ class AppState extends ChangeNotifier {
         .where((s) => !existingIds.contains(s.id))
         .toList();
     _perfumes.addAll(samples);
+    final existingComboIds = _savedCombos.map((c) => c.id).toSet();
+    for (final c in SeedData.sampleCombos()) {
+      if (existingComboIds.add(c.id)) _savedCombos.add(c);
+    }
+    final existingLogIds = _sotdLogs.map((l) => l.id).toSet();
+    for (final l in SeedData.sampleSotdLogs()) {
+      if (existingLogIds.add(l.id)) _sotdLogs.add(l);
+    }
+    _sotdLogs.sort((a, b) => b.date.compareTo(a.date));
+    final placedCount = _closetShelves.fold<int>(0, (s, sh) => s + sh.placements.length);
+    if (placedCount == 0) {
+      _closetShelves = SeedData.sampleClosetShelves();
+      await _storage.saveClosetShelves(_closetShelves);
+    }
     notifyListeners();
     await _storage.savePerfumes(_perfumes);
+    await _storage.saveSavedCombos(_savedCombos);
+    await _storage.saveSotdLogs(_sotdLogs);
   }
 
   // --- JSON Import & Export ---
@@ -919,6 +1223,7 @@ class AppState extends ChangeNotifier {
       'categories': _categories.map((c) => c.toJson()).toList(),
       'savedCombos': _savedCombos.map((c) => c.toJson()).toList(),
       'sotdLogs': _sotdLogs.map((l) => l.toJson()).toList(),
+      'closetShelves': _closetShelves.map((s) => s.toJson()).toList(),
     });
   }
 
@@ -939,6 +1244,17 @@ class AppState extends ChangeNotifier {
       rawCats = (decoded['categories'] as List<dynamic>?) ?? const [];
       rawCombos = (decoded['savedCombos'] as List<dynamic>?) ?? const [];
       rawLogs = (decoded['sotdLogs'] as List<dynamic>?) ?? const [];
+      final rawShelves = (decoded['closetShelves'] as List<dynamic>?) ?? const [];
+      if (rawShelves.isNotEmpty) {
+        final importedShelves = rawShelves
+            .whereType<Map<String, dynamic>>()
+            .map(ClosetShelf.fromJson)
+            .toList();
+        if (importedShelves.isNotEmpty) {
+          _closetShelves = importedShelves;
+          await _storage.saveClosetShelves(_closetShelves);
+        }
+      }
     } else {
       throw Exception('Unsupported JSON structure');
     }

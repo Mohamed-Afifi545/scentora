@@ -13,6 +13,7 @@ import '../widgets/perfume_bottle_art.dart';
 import '../widgets/save_combo_dialog.dart';
 import '../widgets/share_combo_card.dart';
 import 'add_edit_perfume_screen.dart';
+import 'closet_map_screen.dart';
 import 'compare_perfumes_screen.dart';
 import 'dupe_finder_screen.dart';
 
@@ -196,6 +197,7 @@ class PerfumeDetailScreen extends StatelessWidget {
     }
 
     final layeringRecs = state.layeringMatchesFor(perfume);
+    final closetLoc = state.locatePerfumeInCloset(perfume.id);
     final matchedCats = state.categories
         .where((c) => perfume.categoryIds.contains(c.id))
         .toList();
@@ -204,6 +206,22 @@ class PerfumeDetailScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(perfume.brand),
         actions: [
+          if (!perfume.isWishlist && !perfume.isArchived)
+            IconButton(
+              tooltip: strings.t('Locate in Closet', 'فين في الدولاب؟'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ClosetMapScreen(
+                    initialHighlightIds: [perfume.id],
+                  ),
+                ),
+              ),
+              icon: Icon(
+                Icons.my_location_rounded,
+                color: closetLoc != null ? theme.colorScheme.primary : null,
+              ),
+            ),
           if (state.perfumes.length >= 2)
             IconButton(
               tooltip: strings.t('Compare', 'مقارنة'),
@@ -418,6 +436,88 @@ class PerfumeDetailScreen extends StatelessWidget {
               ),
             ),
           ),
+
+          // Closet Location Quick Banner (if placed on a shelf!)
+          if (closetLoc != null && !perfume.isWishlist && !perfume.isArchived)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ClosetMapScreen(
+                      initialHighlightIds: [perfume.id],
+                    ),
+                  ),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: theme.colorScheme.primary.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.my_location_rounded,
+                        size: 18,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${closetLoc.shelf.name} • ${closetLoc.depthZone(state.isArabic)} • ${closetLoc.horizZone(state.isArabic)}',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            if (closetLoc.frontNeighbor != null ||
+                                closetLoc.leftNeighbor != null ||
+                                closetLoc.rightNeighbor != null)
+                              Text(
+                                [
+                                  if (closetLoc.frontNeighbor != null)
+                                    strings.t(
+                                      'Behind ${closetLoc.frontNeighbor!.name}',
+                                      'ورا ${closetLoc.frontNeighbor!.name}',
+                                    ),
+                                  if (closetLoc.leftNeighbor != null)
+                                    strings.t(
+                                      'Right of ${closetLoc.leftNeighbor!.name}',
+                                      'يمين ${closetLoc.leftNeighbor!.name}',
+                                    ),
+                                  if (closetLoc.rightNeighbor != null)
+                                    strings.t(
+                                      'Left of ${closetLoc.rightNeighbor!.name}',
+                                      'شمال ${closetLoc.rightNeighbor!.name}',
+                                    ),
+                                ].join(' • '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
 
           const SizedBox(height: 14),
 

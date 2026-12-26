@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/closet_shelf.dart';
 import '../models/perfume.dart';
 
 class StorageService {
@@ -7,6 +8,7 @@ class StorageService {
   static const _kCategories = 'sillage_categories_v1';
   static const _kSavedCombos = 'sillage_saved_combos_v1';
   static const _kSotdLogs = 'sillage_sotd_logs_v1';
+  static const _kClosetShelves = 'sillage_closet_shelves_v1';
   static const _kIsArabic = 'sillage_is_arabic_v1';
   static const _kIsDarkMode = 'sillage_is_dark_mode_v1';
   static const _kIsBoutiqueStyle = 'sillage_is_boutique_style_v1';
@@ -18,6 +20,7 @@ class StorageService {
   static const _kTavilyApiKey = 'sillage_tavily_api_key_v1';
   static const _kGithubRepo = 'sillage_github_repo_v1';
   static const _kDismissedUpdateTag = 'sillage_dismissed_update_tag_v1';
+  static const _kWebSeeded = 'sillage_web_seeded_v1';
   static const _kInitialized = 'sillage_initialized_v1';
 
   Future<bool> isInitialized() async {
@@ -28,6 +31,16 @@ class StorageService {
   Future<void> markInitialized() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kInitialized, true);
+  }
+
+  Future<bool> isWebSeeded() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kWebSeeded) ?? false;
+  }
+
+  Future<void> markWebSeeded() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kWebSeeded, true);
   }
 
   Future<List<Perfume>> loadPerfumes() async {
@@ -92,6 +105,23 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final encoded = jsonEncode(logs.map((l) => l.toJson()).toList());
     await prefs.setString(_kSotdLogs, encoded);
+  }
+
+  Future<List<ClosetShelf>> loadClosetShelves() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kClosetShelves);
+    if (raw == null || raw.isEmpty) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(ClosetShelf.fromJson)
+        .toList();
+  }
+
+  Future<void> saveClosetShelves(List<ClosetShelf> shelves) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(shelves.map((s) => s.toJson()).toList());
+    await prefs.setString(_kClosetShelves, encoded);
   }
 
   Future<bool> loadIsArabic() async {

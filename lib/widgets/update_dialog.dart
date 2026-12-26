@@ -312,13 +312,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           onPressed: _downloading ? null : () => Navigator.pop(context),
           child: Text(strings.t('Later', 'لاحقاً')),
         ),
-        TextButton(
-          onPressed: () async {
-            final uri = Uri.parse(update.htmlReleaseUrl);
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
-          },
-          child: Text(strings.t('GitHub ↗', 'جيت هاب ↗')),
-        ),
         FilledButton.icon(
           onPressed: _downloading ? null : _startUpdate,
           icon: Icon(
@@ -329,7 +322,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             _downloading
                 ? strings.t('Downloading...', 'جاري التحميل...')
                 : kIsWeb
-                    ? strings.t('Download APK', 'تحميل APK')
+                    ? strings.t('Download Update', 'تحميل التحديث')
                     : strings.t('Update Now', 'تحديث الآن'),
           ),
         ),
