@@ -44,6 +44,55 @@ class PerfumeDetailScreen extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
+              leading: Icon(
+                Icons.auto_awesome_rounded,
+                color: Theme.of(ctx).colorScheme.primary,
+              ),
+              title: Text(
+                strings.t(
+                  'Auto-Fetch Official Bottle Photo',
+                  'جلب صورة الإزازة الرسمية تلقائياً',
+                ),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                strings.t(
+                  'Instant match by URL, catalog, or online search',
+                  'بحث فوري بالرابط أو قاعدة البيانات أو الإنترنت',
+                ),
+              ),
+              onTap: () async {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    duration: const Duration(seconds: 2),
+                    content: Text(strings.t(
+                      'Searching official bottle photo...',
+                      'جاري جلب صورة الإزازة...',
+                    )),
+                  ),
+                );
+                final ok = await state.autoRestorePhotoForPerfume(perfume.id);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        ok
+                            ? strings.t(
+                                '✨ Official bottle photo restored!',
+                                '✨ تم جلب صورة الإزازة بنجاح!',
+                              )
+                            : strings.t(
+                                'No match found automatically — pick from gallery or camera.',
+                                'ملقيناش صورة تلقائياً — اختار من المعرض أو الكاميرا.',
+                              ),
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.photo_library_outlined),
               title: Text(strings.fromGallery),
               onTap: () async {

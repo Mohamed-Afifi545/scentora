@@ -31,6 +31,7 @@ class PerfumeBottleArt extends StatelessWidget {
             width: width,
             height: height,
             fit: BoxFit.cover,
+            headers: kIsWeb ? null : const {'User-Agent': 'Mozilla/5.0'},
             errorBuilder: (_, __, ___) => _buildSilhouette(context),
           ),
         );

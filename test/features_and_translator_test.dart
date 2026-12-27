@@ -8,6 +8,7 @@ import 'package:sillage_wardrobe/services/google_drive_sync_service.dart';
 import 'package:sillage_wardrobe/services/layering_engine.dart';
 import 'package:sillage_wardrobe/services/offline_catalog_service.dart';
 import 'package:sillage_wardrobe/services/personality_engine.dart';
+import 'package:sillage_wardrobe/services/photo_auto_restorer.dart';
 import 'package:sillage_wardrobe/services/reminder_service.dart';
 import 'package:sillage_wardrobe/services/update_service.dart';
 import 'package:sillage_wardrobe/services/weather_service.dart';
@@ -399,5 +400,22 @@ void main() {
     expect(mpStr.contains('--test_b'), isTrue);
     expect(mpStr.contains('appDataFolder'), isTrue);
     expect(mpStr.contains('{"ok":true}'), isTrue);
+  });
+
+  test('PhotoAutoRestorer extracts Fragrantica IDs and builds CDN bottle URLs', () {
+    expect(
+      PhotoAutoRestorer.extractFragranticaId(
+        'https://www.fragrantica.com/perfume/Lattafa-Perfumes/Yara-Candy-95752.html',
+      ),
+      '95752',
+    );
+    expect(
+      PhotoAutoRestorer.buildCdnPhotoUrl('95752'),
+      'https://fimgs.net/mdimg/perfume/375x500.95752.jpg',
+    );
+    expect(
+      PhotoAutoRestorer.extractFragranticaId('https://www.fragrantica.com/search/'),
+      isNull,
+    );
   });
 }

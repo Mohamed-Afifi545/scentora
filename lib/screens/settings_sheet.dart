@@ -194,6 +194,111 @@ Future<void> _showExportJsonSheet(BuildContext context, AppState state) async {
   );
 }
 
+Future<void> _runAutoRestoreMissingPhotos(
+  BuildContext context,
+  AppState state,
+) async {
+  final s = state.strings;
+  int done = 0;
+  int total = 0;
+  String currentName = '';
+  StateSetter? modalSetState;
+
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dCtx) => StatefulBuilder(
+      builder: (dCtx, setModal) {
+        modalSetState = setModal;
+        final pct = total > 0 ? done / total : null;
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: Text(
+            s.t('Fetching Bottle Photos...', 'جاري استرجاع صور العطور...'),
+            style: Theme.of(dCtx).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                total > 0
+                    ? '$done / $total • $currentName'
+                    : s.t(
+                        'Scanning wardrobe for missing photos...',
+                        'جاري فحص العطور اللي بدون صور...',
+                      ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(dCtx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(value: pct, minHeight: 7),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+
+  try {
+    final res = await state.autoRestoreMissingPhotos(
+      onProgress: (d, t, name) {
+        done = d;
+        total = t;
+        currentName = name;
+        modalSetState?.call(() {});
+      },
+    );
+    if (!context.mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+
+    if (res.scannedMissing == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.t(
+            '✅ All your perfumes already have photos!',
+            '✅ كل عطورك عليها صور بالفعل!',
+          )),
+        ),
+      );
+    } else if (res.stillMissing.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.t(
+            '✨ Restored photos for all ${res.restoredCount} perfume(s)!',
+            '✨ تم استرجاع صور الـ ${res.restoredCount} عطر بنجاح!',
+          )),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 5),
+          content: Text(s.t(
+            '✅ Restored ${res.restoredCount}/${res.scannedMissing} photo(s). ${res.stillMissing.length} need a manual photo.',
+            '✅ تم استرجاع ${res.restoredCount} من ${res.scannedMissing} صورة (متبقي ${res.stillMissing.length} نادرين تقدر تصورهم بنفسك).',
+          )),
+        ),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Photo restore error: $e')),
+      );
+    }
+  }
+}
+
 Future<void> _showPasteJsonDialog(
   BuildContext context,
   BuildContext settingsCtx,
@@ -259,10 +364,18 @@ Future<void> _showPasteJsonDialog(
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
+                    duration: const Duration(seconds: 7),
                     content: Text(s.t(
                       '✅ Imported $count perfume(s) from pasted JSON!',
                       '✅ تم استيراد $count عطر من نص الـ JSON بنجاح!',
                     )),
+                    action: SnackBarAction(
+                      label: s.t('🖼️ Fetch Photos', '🖼️ جلب الصور'),
+                      onPressed: () => _runAutoRestoreMissingPhotos(
+                        context,
+                        state,
+                      ),
+                    ),
                   ),
                 );
               }
@@ -339,10 +452,18 @@ Future<void> _showImportJsonSheet(
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
+                        duration: const Duration(seconds: 7),
                         content: Text(s.t(
                           '✅ Imported $count perfume(s) from JSON file!',
                           '✅ تم استيراد $count عطر من ملف الـ JSON!',
                         )),
+                        action: SnackBarAction(
+                          label: s.t('🖼️ Fetch Photos', '🖼️ جلب الصور'),
+                          onPressed: () => _runAutoRestoreMissingPhotos(
+                            context,
+                            state,
+                          ),
+                        ),
                       ),
                     );
                   }
@@ -708,6 +829,22 @@ Future<void> showSettingsSheet(BuildContext context) async {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: state.perfumes.isEmpty
+                        ? null
+                        : () => _runAutoRestoreMissingPhotos(context, state),
+                    icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                    label: Text(
+                      strings.t(
+                        '🖼️ Auto-Fetch Missing Bottle Photos',
+                        '🖼️ استرجاع صور العطور الناقصة تلقائياً',
+                      ),
+                    ),
+                  ),
                 ),
 
                 if (kIsWeb) ...[

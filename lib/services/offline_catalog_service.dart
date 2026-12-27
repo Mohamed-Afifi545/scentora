@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import '../models/perfume.dart';
+import 'photo_auto_restorer.dart';
 
 String _normalizeSearchText(String input) {
   return input
@@ -129,6 +130,10 @@ class OfflineCatalogEntry {
       sillage: isWarm ? 4.0 : 3.3,
       categoryIds: cats,
       fragranticaUrl: url,
+      imagePath: () {
+        final id = PhotoAutoRestorer.extractFragranticaId(url);
+        return id != null ? PhotoAutoRestorer.buildCdnPhotoUrl(id) : null;
+      }(),
       createdAt: DateTime.now(),
     );
   }

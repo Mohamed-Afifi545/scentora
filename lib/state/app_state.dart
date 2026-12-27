@@ -11,6 +11,7 @@ import '../models/closet_shelf.dart';
 import '../models/perfume.dart';
 import '../services/google_drive_sync_service.dart';
 import '../services/layering_engine.dart';
+import '../services/photo_auto_restorer.dart';
 import '../services/reminder_service.dart';
 import '../services/storage_service.dart';
 import '../services/update_service.dart';
@@ -845,6 +846,88 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     await _storage.savePerfumes(_perfumes);
     _scheduleAutoCloudSync();
+  }
+
+  /// Auto-fetches official bottle photos for a single perfume (URL ID -> Offline DB -> Live lookup).
+  Future<bool> autoRestorePhotoForPerfume(String id) async {
+    final idx = _perfumes.indexWhere((p) => p.id == id);
+    if (idx == -1) return false;
+    final p = _perfumes[idx];
+    final match = await PhotoAutoRestorer.findBottlePhoto(
+      p,
+      tavilyApiKey: _tavilyApiKey,
+    );
+    if (match == null) return false;
+    _perfumes[idx] = p.copyWith(
+      imagePath: match.imageUrl,
+      fragranticaUrl: (p.fragranticaUrl.trim().isEmpty &&
+              match.fragranticaUrl != null &&
+              match.fragranticaUrl!.isNotEmpty)
+          ? match.fragranticaUrl
+          : null,
+    );
+    notifyListeners();
+    await _storage.savePerfumes(_perfumes);
+    _scheduleAutoCloudSync();
+    return true;
+  }
+
+  /// Scans the entire wardrobe for perfumes with missing or dead local photos
+  /// (e.g. after JSON migration/reinstall) and auto-fetches official bottle photos!
+  Future<BatchPhotoRestoreResult> autoRestoreMissingPhotos({
+    void Function(int done, int total, String currentName)? onProgress,
+  }) async {
+    final missingIndices = <int>[];
+    for (int i = 0; i < _perfumes.length; i++) {
+      final ok = await PhotoAutoRestorer.hasValidPhoto(_perfumes[i]);
+      if (!ok) missingIndices.add(i);
+    }
+
+    if (missingIndices.isEmpty) {
+      return const BatchPhotoRestoreResult(
+        scannedMissing: 0,
+        restoredCount: 0,
+        stillMissing: [],
+      );
+    }
+
+    int restored = 0;
+    final stillMissing = <Perfume>[];
+
+    for (int step = 0; step < missingIndices.length; step++) {
+      final idx = missingIndices[step];
+      final p = _perfumes[idx];
+      onProgress?.call(step + 1, missingIndices.length, p.name);
+      final match = await PhotoAutoRestorer.findBottlePhoto(
+        p,
+        tavilyApiKey: _tavilyApiKey,
+      );
+      if (match != null) {
+        _perfumes[idx] = p.copyWith(
+          imagePath: match.imageUrl,
+          fragranticaUrl: (p.fragranticaUrl.trim().isEmpty &&
+                  match.fragranticaUrl != null &&
+                  match.fragranticaUrl!.isNotEmpty)
+              ? match.fragranticaUrl
+              : null,
+        );
+        restored++;
+      } else {
+        stillMissing.add(p);
+      }
+    }
+
+    if (restored > 0) {
+      notifyListeners();
+      await _storage.savePerfumes(_perfumes);
+      _scheduleAutoCloudSync();
+    }
+
+    return BatchPhotoRestoreResult(
+      scannedMissing: missingIndices.length,
+      restoredCount: restored,
+      stillMissing: stillMissing,
+    );
   }
 
   Future<void> updateFillLevel(String id, double level) async {
