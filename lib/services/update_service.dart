@@ -64,7 +64,7 @@ class UpdateCheckResult {
 /// in-place APK installer (preserving all saved perfumes & settings).
 class UpdateService {
   static const String defaultRepo = 'Mohamed-Afifi545/scentora';
-  static const String fallbackVersion = '1.2.0';
+  static const String fallbackVersion = '1.2.1';
   static const MethodChannel _channel = MethodChannel('scentora/updater');
 
   /// Strips leading `v`/`V`, build metadata (`+1`), and pre-release tags.

@@ -1,14 +1,388 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/reminder_service.dart';
 import '../services/update_service.dart';
 import '../state/app_state.dart';
 import '../widgets/cloud_sync_card.dart';
+import '../widgets/platform_image_stub.dart'
+    if (dart.library.io) '../widgets/platform_image_io.dart' as platform_img;
 import '../widgets/update_dialog.dart';
+
+String _backupFileName() {
+  final now = DateTime.now();
+  final y = now.year.toString();
+  final m = now.month.toString().padLeft(2, '0');
+  final d = now.day.toString().padLeft(2, '0');
+  return 'scentora_backup_$y-$m-$d.json';
+}
+
+Future<void> _showExportJsonSheet(BuildContext context, AppState state) async {
+  final s = state.strings;
+  final exported = state.exportWardrobeJson();
+  final bytes = Uint8List.fromList(utf8.encode(exported));
+  final fileName = _backupFileName();
+
+  await showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetCtx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.t('Export Wardrobe Backup', 'تصدير نسخة احتياطية (.json)'),
+              style: Theme.of(sheetCtx).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              fileName,
+              style: Theme.of(sheetCtx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 14),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: CircleAvatar(
+                backgroundColor:
+                    Theme.of(sheetCtx).colorScheme.primary.withValues(alpha: 0.14),
+                child: Icon(
+                  Icons.save_alt_rounded,
+                  color: Theme.of(sheetCtx).colorScheme.primary,
+                ),
+              ),
+              title: Text(
+                s.t('Save as .json File', 'حفظ كملف .json على الجهاز'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                kIsWeb
+                    ? s.t('Download directly to your Downloads folder', 'تحميل مباشر على جهازك')
+                    : s.t('Choose folder (Downloads / My Files)', 'اختار مكان الحفظ في Downloads أو ملفاتي'),
+              ),
+              onTap: () async {
+                Navigator.pop(sheetCtx);
+                try {
+                  if (kIsWeb) {
+                    await Share.shareXFiles(
+                      [
+                        XFile.fromData(
+                          bytes,
+                          name: fileName,
+                          mimeType: 'application/json',
+                        ),
+                      ],
+                      subject: 'Scentora Wardrobe Backup',
+                    );
+                  } else {
+                    final savedPath = await FilePicker.platform.saveFile(
+                      dialogTitle: s.t('Save Scentora Backup', 'حفظ نسخة سينتورا'),
+                      fileName: fileName,
+                      type: FileType.custom,
+                      allowedExtensions: const ['json'],
+                      bytes: bytes,
+                    );
+                    if (savedPath == null) return;
+                  }
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(s.t(
+                          '✅ Saved $fileName successfully!',
+                          '✅ تم حفظ الملف $fileName بنجاح!',
+                        )),
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Save error: $e')),
+                    );
+                  }
+                }
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: CircleAvatar(
+                backgroundColor:
+                    Theme.of(sheetCtx).colorScheme.primary.withValues(alpha: 0.14),
+                child: Icon(
+                  Icons.share_outlined,
+                  color: Theme.of(sheetCtx).colorScheme.primary,
+                ),
+              ),
+              title: Text(
+                s.t('Share .json File', 'مشاركة ملف .json (واتساب / درايف / ملفاتي)'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                s.t('Send the actual backup file to another app', 'إرسال ملف النسخة الاحتياطية لأي تطبيق'),
+              ),
+              onTap: () async {
+                Navigator.pop(sheetCtx);
+                try {
+                  if (kIsWeb) {
+                    await Share.shareXFiles(
+                      [
+                        XFile.fromData(
+                          bytes,
+                          name: fileName,
+                          mimeType: 'application/json',
+                        ),
+                      ],
+                      subject: 'Scentora Wardrobe Backup',
+                    );
+                  } else {
+                    final tempPath =
+                        await platform_img.saveBytesToLocalFile(bytes, fileName);
+                    final xfile = tempPath != null
+                        ? XFile(tempPath,
+                            name: fileName, mimeType: 'application/json')
+                        : XFile.fromData(bytes,
+                            name: fileName, mimeType: 'application/json');
+                    await Share.shareXFiles(
+                      [xfile],
+                      subject: 'Scentora Wardrobe Backup',
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Share error: $e')),
+                    );
+                  }
+                }
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const CircleAvatar(
+                child: Icon(Icons.copy_rounded, size: 19),
+              ),
+              title: Text(
+                s.t('Copy JSON Text', 'نسخ البيانات كنص في الحافظة'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              onTap: () async {
+                Navigator.pop(sheetCtx);
+                await Clipboard.setData(ClipboardData(text: exported));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(s.t(
+                        'Wardrobe JSON copied to clipboard!',
+                        'تم نسخ بيانات الخزانة في الحافظة!',
+                      )),
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> _showPasteJsonDialog(
+  BuildContext context,
+  BuildContext settingsCtx,
+  AppState state,
+) async {
+  final s = state.strings;
+  final ctrl = TextEditingController();
+
+  await showDialog<void>(
+    context: context,
+    builder: (dCtx) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Text(s.t('Paste JSON Backup', 'لصق نص JSON للخزانة')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            s.t(
+              'Paste the JSON text copied from an older version or Notes:',
+              'الصق نص الـ JSON اللي نسخته من النسخة القديمة أو من النوتس:',
+            ),
+            style: Theme.of(dCtx).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: ctrl,
+            maxLines: 6,
+            decoration: const InputDecoration(
+              hintText: '{"perfumes": [...]}',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton.icon(
+              onPressed: () async {
+                final clip = await Clipboard.getData(Clipboard.kTextPlain);
+                if (clip?.text != null && clip!.text!.trim().isNotEmpty) {
+                  ctrl.text = clip.text!;
+                }
+              },
+              icon: const Icon(Icons.content_paste_rounded, size: 17),
+              label: Text(s.t('Paste from Clipboard', 'لصق من الحافظة')),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dCtx),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          onPressed: () async {
+            final raw = ctrl.text.trim();
+            if (raw.isEmpty) return;
+            try {
+              final count = await state.importWardrobeJson(raw);
+              if (dCtx.mounted) Navigator.pop(dCtx);
+              if (settingsCtx.mounted) Navigator.pop(settingsCtx);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(s.t(
+                      '✅ Imported $count perfume(s) from pasted JSON!',
+                      '✅ تم استيراد $count عطر من نص الـ JSON بنجاح!',
+                    )),
+                  ),
+                );
+              }
+            } catch (e) {
+              if (dCtx.mounted) {
+                ScaffoldMessenger.of(dCtx).showSnackBar(
+                  SnackBar(content: Text('JSON Import Error: $e')),
+                );
+              }
+            }
+          },
+          child: Text(s.t('Import', 'استيراد')),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> _showImportJsonSheet(
+  BuildContext context,
+  BuildContext settingsCtx,
+  AppState state,
+) async {
+  final s = state.strings;
+  await showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetCtx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.t('Import Wardrobe Backup', 'استيراد نسخة احتياطية (JSON)'),
+              style: Theme.of(sheetCtx).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: CircleAvatar(
+                backgroundColor:
+                    Theme.of(sheetCtx).colorScheme.primary.withValues(alpha: 0.14),
+                child: Icon(
+                  Icons.folder_open_rounded,
+                  color: Theme.of(sheetCtx).colorScheme.primary,
+                ),
+              ),
+              title: Text(
+                s.t('Choose .json File', 'اختيار ملف .json من الجهاز'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                s.t('Pick a scentora_backup.json file', 'اختار ملف النسخة الاحتياطية من ملفاتك'),
+              ),
+              onTap: () async {
+                Navigator.pop(sheetCtx);
+                final result = await FilePicker.platform.pickFiles(
+                  type: FileType.any,
+                  withData: true,
+                );
+                if (result == null || result.files.isEmpty) return;
+                final picked = result.files.single;
+                Uint8List? fileBytes = picked.bytes;
+                if (fileBytes == null && picked.path != null) {
+                  fileBytes = await platform_img.readLocalFileBytes(picked.path!);
+                }
+                if (fileBytes == null) return;
+                try {
+                  final content = utf8.decode(fileBytes);
+                  final count = await state.importWardrobeJson(content);
+                  if (settingsCtx.mounted) Navigator.pop(settingsCtx);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(s.t(
+                          '✅ Imported $count perfume(s) from JSON file!',
+                          '✅ تم استيراد $count عطر من ملف الـ JSON!',
+                        )),
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('JSON Import Error: $e')),
+                    );
+                  }
+                }
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: CircleAvatar(
+                backgroundColor:
+                    Theme.of(sheetCtx).colorScheme.primary.withValues(alpha: 0.14),
+                child: Icon(
+                  Icons.content_paste_rounded,
+                  color: Theme.of(sheetCtx).colorScheme.primary,
+                ),
+              ),
+              title: Text(
+                s.t('Paste JSON Text (from Clipboard)', 'لصق نص JSON (من الحافظة أو النوتس)'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                s.t('Great for restoring text copied from an older version', 'ممتاز لاسترجاع البيانات المنسوخة من النسخة القديمة'),
+              ),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                _showPasteJsonDialog(context, settingsCtx, state);
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
 Future<void> showSettingsSheet(BuildContext context) async {
   final state = AppStateScope.of(context);
@@ -310,9 +684,9 @@ Future<void> showSettingsSheet(BuildContext context) async {
 
                 const SizedBox(height: 18),
 
-                // JSON Import & Export
+                // JSON Import & Export (Real .json File + Share + Clipboard Paste!)
                 Text(
-                  strings.t('JSON Import & Export', 'استيراد وتصدير ملف JSON'),
+                  strings.t('JSON Backup (.json File)', 'النسخ الاحتياطي (ملف .json)'),
                   style: theme.textTheme.labelLarge,
                 ),
                 const SizedBox(height: 8),
@@ -320,38 +694,7 @@ Future<void> showSettingsSheet(BuildContext context) async {
                   children: [
                     Expanded(
                       child: FilledButton.tonalIcon(
-                        onPressed: () async {
-                          final result = await FilePicker.platform.pickFiles(
-                            type: FileType.custom,
-                            allowedExtensions: ['json'],
-                            withData: true,
-                          );
-                          final fileBytes = result?.files.single.bytes;
-                          if (fileBytes == null) {
-                            return;
-                          }
-                          try {
-                            final content = utf8.decode(fileBytes);
-                            final count = await state.importWardrobeJson(content);
-                            if (ctx.mounted) {
-                              Navigator.pop(ctx);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(strings.t(
-                                    'Imported $count perfume(s) from JSON!',
-                                    'تم استيراد $count عطر من ملف الـ JSON!',
-                                  )),
-                                ),
-                              );
-                            }
-                          } catch (e) {
-                            if (ctx.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('JSON Import Error: $e')),
-                              );
-                            }
-                          }
-                        },
+                        onPressed: () => _showImportJsonSheet(context, ctx, state),
                         icon: const Icon(Icons.file_download_outlined, size: 18),
                         label: Text(strings.t('Import JSON', 'استيراد JSON')),
                       ),
@@ -359,22 +702,9 @@ Future<void> showSettingsSheet(BuildContext context) async {
                     const SizedBox(width: 8),
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final exported = state.exportWardrobeJson();
-                          await Clipboard.setData(ClipboardData(text: exported));
-                          if (ctx.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(strings.t(
-                                  'Wardrobe JSON copied to clipboard!',
-                                  'تم نسخ ملف JSON للخزانة في الحافظة!',
-                                )),
-                              ),
-                            );
-                          }
-                        },
+                        onPressed: () => _showExportJsonSheet(context, state),
                         icon: const Icon(Icons.file_upload_outlined, size: 18),
-                        label: Text(strings.t('Export JSON', 'تصدير JSON')),
+                        label: Text(strings.t('Export .json', 'تصدير ملف .json')),
                       ),
                     ),
                   ],
